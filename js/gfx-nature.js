@@ -418,21 +418,21 @@ function updateTreeLOD() {
 // the ground height, road edge and dirt patches from the terrain fields.
 const grassU = {
     tHeight: { value: null }, uSpan: { value: 60 }, uFocus, uTime, uCarPos, uH: { value: 0.4 }, uDen: { value: 1 }, uC0: { value: new V3() }, uC1: { value: new V3() },
-    uFl: { value: 0 }, uWaterY: terrU.uWaterY, tTrack: terrU.tTrack, uLen: terrU.uLen, uHalf: terrU.uHalf, uPatch: { value: 1 },
+    uFl: { value: 0 }, uWaterY: terrU.uWaterY, tTrack: terrU.tTrack, uLen: terrU.uLen, uHalf: terrU.uHalf, uPatch: { value: 1 }, uRail: { value: -99 },
 };
 const grassMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.7 });
 grassMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, grassU);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-attribute vec4 seed; uniform sampler2D tHeight; uniform float uSpan, uTime, uH, uDen, uWaterY, uFl, uPatch; uniform vec3 uFocus, uCarPos; varying vec3 vG; varying float vT; ${GLSL_NOISE}${ROAD_FN}${windGLSL}
+attribute vec4 seed; uniform sampler2D tHeight; uniform float uSpan, uTime, uH, uDen, uWaterY, uFl, uPatch, uRail; uniform vec3 uFocus, uCarPos; varying vec3 vG; varying float vT; ${GLSL_NOISE}${ROAD_FN}${windGLSL}
 float hAt(vec2 p){ return texture2D(tHeight, p/${MAP_SIZE}.*${((HN - 1) / HN).toFixed(6)}+${(0.5 / HN).toFixed(6)}).r; }`)
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.,1.,0.);")
         .replace("#include <begin_vertex>", `
 vec2 o = (seed.xy-.5)*uSpan; vec2 c = uFocus.xz; vec2 P = o + floor((c-o)/uSpan+.5)*uSpan;
-float d = abs(roadAt(P).x); float y = hAt(P);
+vec4 rd = roadAt(P); float d = abs(rd.x); float y = hAt(P);
 float keep = smoothstep(uHalf+.75, uHalf+1.5, d+(gn(P*1.9)-.5)) * smoothstep(uWaterY+.35,uWaterY+.8,y);
 keep *= uPatch < 0. ? mix(.1,1.,patchy(P)) : 1. - uPatch*patchy(P)*.93; keep *= step(gn(P*.31+9.)*.5+seed.w*.5, uDen);
-keep *= smoothstep(.5,.4,length((P-c)/uSpan)); keep *= step(0.,P.x)*step(P.x,${MAP_SIZE}.)*step(0.,P.y)*step(P.y,${MAP_SIZE}.);
+keep *= smoothstep(.5,.4,length((P-c)/uSpan)); keep *= step(2.7, abs(P.x-uRail)) * step(-.02, rd.z); keep *= step(0.,P.x)*step(P.x,${MAP_SIZE}.)*step(0.,P.y)*step(P.y,${MAP_SIZE}.);
 float mown = smoothstep(uHalf+3.2, uHalf+5., d); // the verge is trimmed
 float hh = uH*(.5+seed.z*.8)*mix(.42,1.,mown)*(.7+gn(P*.4)*.6)*keep;
 float an = seed.w*6.2832*7.; mat2 rot = mat2(cos(an),sin(an),-sin(an),cos(an));
@@ -454,6 +454,7 @@ function buildGrass() {
         scene.remove(grassMesh);
         grassMesh.geometry.dispose();
     }
+    grassU.uRail.value = rail ? rail.x : -99;
     const look = currentLevel.look, n = Q().grass, r = rng(99), g = new THREE.InstancedBufferGeometry(), p = [], u = [], ix = [];
     for (let b = 0; b < 5; b++) {
         const a = b * 2.4 + 0.4, x = Math.cos(a) * 0.12 * (0.4 + b * 0.3), z = Math.sin(a) * 0.12 * (0.4 + b * 0.3), h = 0.7 + r() * 0.5, lx = Math.cos(a * 1.7) * 0.2, lz = Math.sin(a * 1.7) * 0.2, wx = -Math.sin(a) * 0.02, wz = Math.cos(a) * 0.02, k = p.length / 3;

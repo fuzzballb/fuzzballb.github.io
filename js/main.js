@@ -4,6 +4,7 @@ function worldSteps() {
     return [
         ["Shaping the land", () => { mapBg = null; applySky(currentLevel.look); buildTerrain(); }],
         ["Putting up the barriers", buildTrackside],
+        ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
         ["Warming the tyres", () => { flushSkids(true); renderer.compile(scene, cam); }],
     ];
@@ -77,6 +78,7 @@ function renderWorld(dt) {
     updateFx(dt);
     updateTreeLOD();
     updateTrackside();
+    updateBridges(dt);
     finalMat.uniforms.expo.value = currentLevel.look.expo || 1;
     finalMat.uniforms.dim.value = 1;
     renderFrame(scene, cam);

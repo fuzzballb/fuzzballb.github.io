@@ -820,13 +820,13 @@ function buildRaceCars() {
 
 function poseCar(o, mo, dt) {
     const c = Math.cos(o.angle), s = Math.sin(o.angle), st = mo.st;
-    const h = getTerrainHeight(o.col, o.row), e = 0.85;
+    const e = 0.85, hAt = (x, z) => getTerrainHeight(x, z, o), h = hAt(o.col, o.row);
     const y = (o.airborne ? o.jumpBaseH + o.airHeight : h) * HS;
     mo.root.position.set(o.col, y, o.row);
     mo.root.rotation.y = -o.angle;
     // slope under the car, held steady while flying
-    let pitch = Math.atan(((getTerrainHeight(o.col + c * e, o.row + s * e) - getTerrainHeight(o.col - c * e, o.row - s * e)) * HS) / (2 * e));
-    let roll = Math.atan(((getTerrainHeight(o.col - s * 0.5, o.row + c * 0.5) - getTerrainHeight(o.col + s * 0.5, o.row - c * 0.5)) * HS) / 1);
+    let pitch = Math.atan(((hAt(o.col + c * e, o.row + s * e) - hAt(o.col - c * e, o.row - s * e)) * HS) / (2 * e));
+    let roll = Math.atan(((hAt(o.col - s * 0.5, o.row + c * 0.5) - hAt(o.col + s * 0.5, o.row - c * 0.5)) * HS) / 1);
     if (airClearance(o) > 0.35) {
         pitch = clamp(o.vertVel * 0.018, -0.3, 0.3);
         roll = st.nx * 0.6;

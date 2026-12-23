@@ -131,7 +131,7 @@ const shake = (k) => (cs.shake = Math.min(1, cs.shake + k * 0.8));
 function updateCamera(dt) {
     const f = demoFocus();
     if (!f) return;
-    const y = (f.airborne ? f.jumpBaseH + f.airHeight : getTerrainHeight(f.col, f.row)) * HS;
+    const y = (f.airborne ? f.jumpBaseH + f.airHeight : getTerrainHeight(f.col, f.row, f)) * HS;
     const P = new V3(f.col, y, f.row), racing = f === car, cut = cs.cut, e = (k) => (cut ? 1 : 1 - Math.exp(-dt * k));
     const wide = window.innerWidth / window.innerHeight;
     uCarPos.value.copy(P).y += 0.5;
@@ -189,7 +189,7 @@ function updateCamera(dt) {
             const i = ahead % n, side = pathCurv[i] > 0 ? -1 : 1;
             const off = side * (cs.tvKind === 2 ? wallDist + 1 : halfW + 1.6);
             cs.tvPos.set(racePath[i][0] + pathN[i][0] * off, 0, racePath[i][1] + pathN[i][1] * off);
-            cs.tvPos.y = worldY(clamp(cs.tvPos.x, 0, 200), clamp(cs.tvPos.z, 0, 200)) + [0.55, 1.1, 5.2][cs.tvKind];
+            cs.tvPos.y = (deckAt[i] ? pathElev[i] * HS : worldY(clamp(cs.tvPos.x, 0, 200), clamp(cs.tvPos.z, 0, 200))) + [0.55, 1.1, 5.2][cs.tvKind];
             cs.cut = true;
             cs.look.copy(P);
         }

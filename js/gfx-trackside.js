@@ -116,6 +116,8 @@ function buildTrackside() {
     const tf = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0) => new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, "YXZ")), new V3(sx, sy, sz));
 
     // ── guard rails: a W-beam that follows the wall line exactly
+    // room for a barrier here? Bridges have their own; the railway gets a gap
+    const clearOf = (i, x, z, slack) => !deckAt[i % n] && groundDist(x, z) > wallDist - slack && (!rail || Math.abs(x - rail.x) > 3.9);
     const posts = [], tyres = [], tyreCols = [], boards = [];
     const prof = [[0, 0.32], [0.045, 0.36], [0.05, 0.41], [0, 0.47], [0.05, 0.53], [0.045, 0.58], [0, 0.62]];
     for (const side of [1, -1]) {
@@ -134,7 +136,7 @@ function buildTrackside() {
         let last = null;
         for (let i = 0; i <= n; i += 2) {
             const [x, z] = at(i, side * wallDist);
-            const ok = roadDist(x, z) > wallDist - 0.12 && x > 1 && z > 1 && x < 199 && z < 199;
+            const ok = clearOf(i, x, z, 0.12) && x > 1 && z > 1 && x < 199 && z < 199;
             if (!ok) {
                 flush();
                 last = null;
@@ -152,7 +154,7 @@ function buildTrackside() {
         for (let i = 0; i < n; i++) {
             const k = pathCurv[i], outside = -Math.sign(k) === side;
             const [x, z] = at(i, side * (wallDist - 0.32));
-            if (roadDist(x, z) < wallDist - 0.45) continue;
+            if (!clearOf(i, x, z, 0.45)) continue;
             if (outside && Math.abs(k) > 0.03 && ramps.every((l) => Math.abs(l / pathStep - i) > 14)) {
                 acc += pathStep * (1 + Math.abs(k) * wallDist);
                 while (acc > 0.52) {
@@ -174,7 +176,7 @@ function buildTrackside() {
     const bd = [];
     for (let i = 14, skip = 0; i < n; i += 2) {
         if (skip-- > 0) continue;
-        if (Math.abs(pathCurv[i]) > 0.014 || r() < 0.4) continue;
+        if (Math.abs(pathCurv[i]) > 0.014 || r() < 0.4 || deckNear(i, 6)) continue;
         const side = r() < 0.5 ? 1 : -1, [x, z] = at(i, side * (wallDist + 0.75));
         if (roadDist(x, z) < wallDist + 0.6 || !between(x, 4, 196) || !between(z, 4, 196) || worldY(x, z) < terrU.uWaterY.value + 0.2) continue;
         const a = -Math.atan2(pathT[i][1], pathT[i][0]) + (side > 0 ? Math.PI : 0), k = (r() * 8) | 0;
@@ -306,7 +308,7 @@ function buildTrackside() {
     standAt(bi - 24, 9, 5);
     // knots of fans along the fence
     for (let i = 20; i < n - 10; i += 1) {
-        if (r() > 0.045) continue;
+        if (r() > 0.045 || deckNear(i, 6)) continue;
         const s = r() < 0.5 ? 1 : -1, m = 2 + ((r() * 6) | 0);
         for (let k = 0; k < m; k++) {
             const [x, z] = at(i + ((r() * 7) | 0), s * (wallDist + 0.7 + r() * 1.1)), y = worldY(x, z);

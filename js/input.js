@@ -375,15 +375,16 @@ function updateRumble(dt) {
     const speed = Math.abs(car.speed);
     if (speed < 1) return;
 
-    const rd = roadDist(car.col, car.row);
+    const rd = roadDist(car.col, car.row, car);
     const onTrack = rd < halfW + 0.9;
-    const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row).kerb > 0.5;
+    const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row, car).kerb > 0.5;
 
     // Terrain roughness: sample height changes for bumps
-    const hHere = getTerrainHeight(car.col, car.row);
+    const hHere = getTerrainHeight(car.col, car.row, car);
     const hAhead = getTerrainHeight(
         car.col + Math.cos(car.angle) * 0.3,
         car.row + Math.sin(car.angle) * 0.3,
+        car,
     );
     const bump = Math.abs(hAhead - hHere);
     const speedFactor = speed / car.maxSpeed;

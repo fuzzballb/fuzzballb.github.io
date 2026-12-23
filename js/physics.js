@@ -30,6 +30,8 @@ function placeOnGrid(obj, slot) {
     obj.fv = 0;
     obj.wheelRot = 0;
     obj.skidL = obj.skidR = null;
+    obj.pi = slot.idx;
+    locate(obj);
 }
 
 function initCar() {
@@ -40,15 +42,17 @@ function initCar() {
 // Height over the ground right now; tiny hops don't count as flying
 function airClearance(o) {
     if (!o.airborne) return 0;
-    return o.jumpBaseH + o.airHeight - getTerrainHeight(o.col, o.row);
+    return o.jumpBaseH + o.airHeight - getTerrainHeight(o.col, o.row, o);
 }
+
+const altitude = (o) => (o.airborne ? o.jumpBaseH + o.airHeight : getTerrainHeight(o.col, o.row, o));
 
 function updateCar(dt) {
     car.prevCol = car.col;
     car.prevRow = car.row;
     pollGamepad();
     const flying = airClearance(car) > 0.25;
-    const onTrack = onTarmac(car.col, car.row);
+    const onTrack = onTarmac(car.col, car.row, car);
 
     // ── steering
     let steer = 0, digital = false;
@@ -92,8 +96,8 @@ function updateCar(dt) {
 
     // ── hills
     if (!flying) {
-        const h0 = getTerrainHeight(car.col, car.row);
-        const h1 = getTerrainHeight(car.col + Math.cos(car.angle) * 0.6, car.row + Math.sin(car.angle) * 0.6);
+        const h0 = getTerrainHeight(car.col, car.row, car);
+        const h1 = getTerrainHeight(car.col + Math.cos(car.angle) * 0.6, car.row + Math.sin(car.angle) * 0.6, car);
         car.speed -= clamp(h1 - h0, -0.4, 0.4) * 16 * dt;
     }
     slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? 0.24 : 1), flying, onTrack);
@@ -118,20 +122,18 @@ function slide(o, dt, grip, flying, onTrack) {
     o.slip = Math.abs(o.slipSigned);
     o.col = clamp(o.col + o.vx * dt, 1, MAP_SIZE - 1);
     o.row = clamp(o.row + o.vy * dt, 1, MAP_SIZE - 1);
+    locate(o);
 }
 
 // Crash barriers: glance off and keep going instead of bouncing back
 function hitBarrier(o, dt, isPlayer) {
     const lim = wallDist - 0.85;
-    const d = roadDist(o.col, o.row);
+    const d = Math.abs(o.w);
     o.scrape = Math.max(0, (o.scrape || 0) - dt * 5);
     if (d <= lim) return;
-    const e = 0.35;
-    let nx = roadDist(o.col + e, o.row) - roadDist(o.col - e, o.row);
-    let ny = roadDist(o.col, o.row + e) - roadDist(o.col, o.row - e);
-    const l = Math.hypot(nx, ny) || 1;
-    nx /= l;
-    ny /= l;
+    // straight out from its own road, whatever else passes above or below
+    const c = racePath[o.pi], q = racePath[(o.pi + 1) % racePath.length], l = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
+    const nx = (-(q[1] - c[1]) / l) * Math.sign(o.w), ny = ((q[0] - c[0]) / l) * Math.sign(o.w);
     o.col -= nx * (d - lim);
     o.row -= ny * (d - lim);
     const vn = o.vx * nx + o.vy * ny;
@@ -148,7 +150,7 @@ function hitBarrier(o, dt, isPlayer) {
     o.scrape = 1;
     const force = Math.min(1, vn / 14);
     const cx = o.col + nx * 0.7, cy = o.row + ny * 0.7;
-    const h = getTerrainHeight(o.col, o.row);
+    const h = getTerrainHeight(o.col, o.row, o);
     if (vn > 1.2) spawnSparks(cx, cy, h + 1.2, Math.round(2 + force * 14), o.vx, o.vy);
     if (isPlayer && vn > 2.5) {
         const now = performance.now();
@@ -163,11 +165,11 @@ function hitBarrier(o, dt, isPlayer) {
 
 // Leave the ground when it drops away faster than gravity can follow
 function updateVertical(o, dt, g, isPlayer) {
-    const h = getTerrainHeight(o.col, o.row);
+    const h = getTerrainHeight(o.col, o.row, o);
     if (!o.airborne) {
         const gv = o.prevH === undefined ? 0 : clamp((h - o.prevH) / dt, -40, 14);
         const was = o.groundVel || 0;
-        const ramp = rampAt(o.col, o.row);
+        const ramp = rampAt(o);
         const sf = o.speed / o.maxSpeed;
         const fwd = o.speed > 0 && isGoingForward(o);
         if (ramp && sf > 0.25 && fwd) launch(o, h, Math.min(ramp * (0.5 + Math.min(sf, 1.1)), 15));
@@ -210,7 +212,7 @@ function launch(o, h, v) {
     o.airborne = true;
 }
 function isGoingForward(o) {
-    const i = Math.floor(roadInfo(o.col, o.row).s / pathStep) % racePath.length;
+    const i = Math.floor(o.s / pathStep) % racePath.length;
     return pathT[i][0] * o.vx + pathT[i][1] * o.vy > 0;
 }
 
@@ -229,8 +231,10 @@ function tyreEffects(o, dt, onTrack, hb) {
         const L = [o.col + c * f + s * w, o.row + s * f - c * w], R = [o.col + c * f - s * w, o.row + s * f + c * w];
         if (o.skidL && Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) < 2) {
             if (Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) > 0.12) {
-                addSkid(o.skidL, L, level);
-                addSkid(o.skidR, R, level);
+                if (!o.deck) {
+                    addSkid(o.skidL, L, level);
+                    addSkid(o.skidR, R, level);
+                }
                 o.skidL = L;
                 o.skidR = R;
             }
@@ -238,10 +242,10 @@ function tyreEffects(o, dt, onTrack, hb) {
             o.skidL = L;
             o.skidR = R;
         }
-        if (level > 0.25 && Math.random() < dt * 46 * level) spawnSmoke(Math.random() < 0.5 ? L : R, getTerrainHeight(o.col, o.row), level, o.vx, o.vy);
+        if (level > 0.25 && Math.random() < dt * 46 * level) spawnSmoke(Math.random() < 0.5 ? L : R, getTerrainHeight(o.col, o.row, o), level, o.vx, o.vy);
     }
     if (!onTrack && !flying && Math.abs(o.speed) > 5 && Math.random() < dt * 34)
-        spawnDust(o.col - Math.cos(o.angle), o.row - Math.sin(o.angle), getTerrainHeight(o.col, o.row), 1, currentLevel.look.dust);
+        spawnDust(o.col - Math.cos(o.angle), o.row - Math.sin(o.angle), getTerrainHeight(o.col, o.row, o), 1, currentLevel.look.dust);
 }
 
 // ── AI ─────────────────────────────────────────────────────────────────
@@ -322,7 +326,7 @@ function updateAICars(dt) {
         if (!flying) ai.speed += clamp(dv * 4, -24, ai.speed < 6 ? 15 : 11) * dt;
         ai.speed = Math.max(0, ai.speed);
 
-        const onTrack = onTarmac(ai.col, ai.row);
+        const onTrack = onTarmac(ai.col, ai.row, ai);
         slide(ai, dt, ai.grip, flying, onTrack);
         hitBarrier(ai, dt, false);
         updateVertical(ai, dt, 30, false);
@@ -337,6 +341,8 @@ function updateAICars(dt) {
             ai.angle = Math.atan2(pathT[i][1], pathT[i][0]);
             ai.speed = 6;
             ai.stuck = 0;
+            ai.pi = i;
+            locate(ai);
         }
 
         // ── laps
@@ -370,7 +376,7 @@ function resolveCollisions() {
         for (let j = i + 1; j < all.length; j++) {
             const a = all[i], b = all[j];
             if (Math.abs(a.col - b.col) > 4 || Math.abs(a.row - b.row) > 4) continue;
-            if (Math.abs(airClearance(a) - airClearance(b)) > 2.4) continue;
+            if (Math.abs(altitude(a) - altitude(b)) > 3) continue;
             for (const oa of [OFF, -OFF])
                 for (const ob of [OFF, -OFF]) {
                     const ax = a.col + Math.cos(a.angle) * oa, ay = a.row + Math.sin(a.angle) * oa;
@@ -394,7 +400,7 @@ function resolveCollisions() {
                         o.angle += clamp((c * ny - s * nx) * sgn * off * imp * 0.02, -0.12, 0.12);
                     }
                     if (rel > 3) {
-                        const h = getTerrainHeight(a.col, a.row) + 1;
+                        const h = getTerrainHeight(a.col, a.row, a) + 1;
                         spawnSparks((ax + bx) / 2, (ay + by) / 2, h, Math.min(12, rel), a.vx, a.vy);
                         if (a === car && gameState === STATE.RACING) {
                             const now = performance.now();
@@ -408,6 +414,49 @@ function resolveCollisions() {
                     }
                 }
         }
+}
+
+// ── The train ──────────────────────────────────────────────────────────
+// Runs tunnel to tunnel for ever; `at` is how far the nose has come
+const TRAIN = { wagon: 8, gap: 0.5, count: 13, speed: 14, at: 0, top: 6.4 };
+const trainLen = () => TRAIN.count * (TRAIN.wagon + TRAIN.gap);
+const trainHead = () => rail.y0 + TRAIN.at;
+function resetTrain() {
+    if (!rail) return;
+    // due at the jump just as the pack gets there for the first time
+    const cycle = MAP_SIZE + trainLen() + 25, eta = 5.5 + (rail.jump * pathStep) / 19;
+    TRAIN.at = (((racePath[rail.jump][1] + 30 - rail.y0 - TRAIN.speed * eta) % cycle) + cycle) % cycle;
+}
+function moveTrain(dt) {
+    if (!rail) return;
+    TRAIN.at += TRAIN.speed * dt;
+    if (TRAIN.at > MAP_SIZE + trainLen() + 25) TRAIN.at = 0;
+    for (const o of [car, ...aiCars]) if (trainHits(o)) knockBack(o);
+}
+function trainHits(o) {
+    if (o.deck || Math.abs(o.col - rail.x) > 1.9 || (o === car && gameState !== STATE.RACING)) return false;
+    const h = trainHead();
+    return o.row < h + 0.8 && o.row > h - trainLen() - 0.8 && altitude(o) < rail.z + TRAIN.top;
+}
+// Missed the jump: back to the run-up with enough speed to try again
+function knockBack(o) {
+    const h = altitude(o);
+    spawnSparks(o.col, o.row, h + 1, 14, 0, TRAIN.speed);
+    if (o === car) {
+        sfxThud(1);
+        triggerRumble(0.8, 1, 300);
+        shake(1);
+        cutCamera();
+    }
+    const n = racePath.length, i = (rail.jump - Math.round(30 / pathStep) + n) % n;
+    placeOnGrid(o, { col: racePath[i][0], row: racePath[i][1], angle: Math.atan2(pathT[i][1], pathT[i][0]), idx: i });
+    o.prevCol = o.col;
+    o.prevRow = o.row;
+    o.speed = 12;
+    o.vx = pathT[i][0] * 12;
+    o.vy = pathT[i][1] * 12;
+    if (o === car) playerPathIdx = i;
+    else o.pathIdx = i;
 }
 
 // ── Per-frame simulation ───────────────────────────────────────────────
@@ -434,6 +483,7 @@ function step(dt) {
         }
     } else updateAICars(dt);
     resolveCollisions();
+    moveTrain(dt);
 }
 // After the flag the player's car is driven round by itself
 function coast(o, dt) {

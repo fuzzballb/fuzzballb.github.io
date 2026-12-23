@@ -114,6 +114,7 @@ function resetRace() {
     wrongWay.acc = 0;
     wrongWay.show = false;
     playerPathIdx = startLineIdx;
+    resetTrain();
     clearFx();
     startCountdown();
 }
@@ -261,7 +262,7 @@ function updateCheckpoints() {
                 if (lapTime < race.bestTime)
                     race.bestTime = lapTime;
                 // Track record (persisted per level)
-                const recKey = "rec2_" + currentLevel.seed;
+                const recKey = "rec3_" + currentLevel.seed;
                 const rec = parseFloat(loadPref(recKey, "Infinity"));
                 if (lapTime < rec) {
                     savePref(recKey, lapTime);
@@ -459,8 +460,8 @@ function ordinal(n) {
     return n + (["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10] || "th");
 }
 
-// Records start fresh: the smoother road and new handling change lap times
-const recordOf = (lvl) => parseFloat(loadPref("rec2_" + lvl.seed, "Infinity"));
+// Records start fresh whenever the layouts change
+const recordOf = (lvl) => parseFloat(loadPref("rec3_" + lvl.seed, "Infinity"));
 
 function startLevel(levelIdx, mode) {
     if (mode) raceMode = mode;

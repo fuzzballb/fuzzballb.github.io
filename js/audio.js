@@ -315,9 +315,9 @@ function updateEngineSound(dt) {
     const speed = Math.abs(car.speed);
 
     // Terrain sound response
-    const rd = roadDist(car.col, car.row);
+    const rd = roadDist(car.col, car.row, car);
     const onTrack = rd < halfW + 0.9;
-    const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row).kerb > 0.5;
+    const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row, car).kerb > 0.5;
     const t = audio.ctx.currentTime;
     const speedFactor = speed / car.maxSpeed;
 
