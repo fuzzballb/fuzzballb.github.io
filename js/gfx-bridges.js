@@ -23,7 +23,6 @@ function bridgeMaterials() {
     BM.sleeper = solid({ color: 0x4a3b2e, roughness: 0.95 });
     BM.rail = solid({ color: 0x8f8a84, roughness: 0.3, metalness: 0.9 });
     BM.hole = new THREE.MeshBasicMaterial({ color: 0x020202, side: THREE.BackSide });
-    BM.paint = solid({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
     BM.lamp = solid({ color: 0xfff4d8, emissive: 0xffe2a8, emissiveIntensity: 5 });
     BM.hazard = solid({ map: canvasTex(hazard(), { repeat: true }), roughness: 0.7 });
     return BM;
@@ -74,6 +73,7 @@ function buildBridges() {
     if (bridgeGroup) disposeTree(bridgeGroup);
     const G = (bridgeGroup = new THREE.Group()), m = bridgeMaterials(), n = racePath.length;
     trainCars = [];
+    trainWheels = null;
     const add = (g, mat, cast = true) => {
         const q = new THREE.Mesh(g, mat);
         q.castShadow = cast;
@@ -164,52 +164,7 @@ function buildRailway(G, add, m) {
         add(new THREE.ExtrudeGeometry(f, { depth: 0.8, bevelEnabled: false }).translate(X, y, z - 0.4), m.wall);
         add(new THREE.BoxGeometry(3.6, 5.8, 9.5).translate(X, y + 1.45, z + s * 4.9), m.hole, false);
     }
-    // ── the train
-    const col = (g, hex) => {
-        g = g.index ? g.toNonIndexed() : g;
-        const c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
-        for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
-        g.setAttribute("color", new THREE.BufferAttribute(a, 3));
-        return g;
-    };
-    const bx = (w, h, d, x, yy, z, hex) => col(new THREE.BoxGeometry(w, h, d).translate(x, yy, z), hex);
-    const r = rng(currentLevel.seed + 3), D = TRAIN.wagon;
-    const bogies = () => {
-        const g = [bx(1.5, 0.2, D - 0.5, 0, 0.72, 0, 0x26272a)];
-        for (const z of [-D / 2 + 1.5, D / 2 - 1.5]) for (const e of [-0.5, 0.5]) for (const s of [1, -1]) g.push(col(new THREE.CylinderGeometry(0.27, 0.27, 0.12, 16).rotateZ(Math.PI / 2).translate(s * 0.58, 0.6, z + e), 0x1b1b1d));
-        g.push(bx(0.16, 0.14, 0.9, 0, 0.68, D / 2, 0x151517));
-        return g;
-    };
-    for (let k = 0; k < TRAIN.count; k++) {
-        const g = bogies(), t = k === 0 ? -1 : (r() * 3) | 0, grp = new THREE.Group();
-        if (t < 0) {
-            g.push(bx(1.9, 1.35, D - 1.9, 0, 1.5, -0.7, 0xb3261c), bx(1.94, 0.22, D - 1.88, 0, 1.25, -0.7, 0xf0e8d6), bx(1.8, 1.75, 1.7, 0, 1.68, D / 2 - 2.1, 0xb3261c));
-            g.push(bx(1.7, 0.95, 1.1, 0, 1.28, D / 2 - 0.85, 0xe0a21a), bx(1.6, 0.55, 0.06, 0, 2.13, D / 2 - 1.23, 0x0d1216), bx(1.84, 0.5, 1.0, 0, 2.12, D / 2 - 2.1, 0x0d1216));
-            for (let q = 0; q < 4; q++) g.push(bx(0.9, 0.14, 0.7, 0, 2.23, -2.8 + q * 1.1, 0x3a3b3e));
-            const l = new THREE.Mesh(THREE.mergeGeometries([-0.55, 0.55, 0].map((x) => new THREE.SphereGeometry(0.11, 12, 8).translate(x, x ? 1.5 : 2.5, x ? D / 2 - 0.29 : D / 2 - 1.25))), m.lamp);
-            grp.add(l);
-        } else if (t === 0) {
-            const pal = [0x1f5c8c, 0xb5501d, 0x3f7a45, 0xc9b23a, 0x8a2330, 0xd8d5cc];
-            for (const z of [-D / 4 + 0.05, D / 4 - 0.05]) {
-                const h = pal[(r() * 6) | 0];
-                g.push(bx(1.75, 1.6, D / 2 - 0.35, 0, 1.64, z, h));
-                for (let q = -4; q <= 4; q++) for (const s of [1, -1]) g.push(bx(0.05, 1.45, 0.13, s * 0.89, 1.64, z + q * 0.37, new THREE.Color(h).multiplyScalar(0.72).getHex()));
-            }
-        } else if (t === 1) {
-            g.push(col(new THREE.CapsuleGeometry(0.82, D - 2.7, 8, 24).rotateX(Math.PI / 2).translate(0, 1.66, 0), r() < 0.5 ? 0xc9ccd0 : 0x23262b), col(new THREE.CylinderGeometry(0.28, 0.28, 0.24, 16).translate(0, 2.52, 0), 0x55585c), bx(0.4, 0.05, D - 2.4, 0, 2.49, 0, 0x55585c));
-        } else {
-            const h = [0x6a4a33, 0x555b61, 0x7a2d22][(r() * 3) | 0];
-            for (const s of [1, -1]) g.push(bx(0.08, 1.15, D - 0.9, s * 0.86, 1.4, 0, h), bx(1.72, 1.15, 0.08, 0, 1.4, s * (D / 2 - 0.49), h));
-            for (let q = -3; q <= 3; q++) for (const s of [1, -1]) g.push(bx(0.08, 1.15, 0.1, s * 0.93, 1.4, q, h));
-            g.push(col(new THREE.SphereGeometry(1, 20, 8, 0, 6.3, 0, 1.57).scale(0.8, 0.42, D / 2 - 0.7).translate(0, 1.85, 0), 0x1d1c1b));
-        }
-        const q = new THREE.Mesh(THREE.mergeGeometries(g), m.paint);
-        q.castShadow = q.receiveShadow = true;
-        grp.add(q);
-        grp.position.set(X, y + 0.02, 0);
-        G.add(grp);
-        trainCars.push(grp);
-    }
+    buildTrain(G, m, X, y); // js/gfx-train.js
     updateTrainView();
 }
 function updateTrainView() {
@@ -218,6 +173,7 @@ function updateTrainView() {
         g.position.z = z;
         g.visible = z > rail.y0 - 4.6 && z < rail.y1 + 4.6;
     });
+    turnTrainWheels();
 }
 // The high camera would lose the car under a bridge, so the bridge thins out
 function updateBridges(dt) {

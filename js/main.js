@@ -6,7 +6,7 @@ function worldSteps() {
         ["Putting up the barriers", buildTrackside],
         ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
-        ["Warming the tyres", () => { flushSkids(true); buildWeapons(); renderer.compile(scene, cam); }],
+        ["Warming the tyres", () => { flushSkids(true); buildWeapons(); if (weaponsOn) readyBlasts(); renderer.compile(scene, cam); }],
     ];
 }
 function cycleQuality() {
@@ -85,6 +85,7 @@ function renderWorld(dt) {
     flushSkids();
     if (dt || cs.cut) updateCamera(dt || 0.016);
     updateWeaponsView();
+    updateWrecks(dt * PACE);
     updateFx(dt);
     updateTreeLOD();
     updateTrackside();

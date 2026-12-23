@@ -41,7 +41,10 @@ const SCREENS = {
         return `<div class="cover"></div><div class="wall"><div class="logo"><span>Super</span>Skidders</div></div><div class="load"><p>${esc(loadQueue[0] ? loadQueue[0].label : "Ready")}</p><div class="kerb" style="clip-path:inset(0 ${(100 - f * 100).toFixed(0)}% 0 0)"></div></div>`;
     },
     [STATE.TITLE]: () => `<div class="wall"><div class="logo"><span>Super</span>Skidders</div><div class="kerb"></div><p class="press"><kbd>Enter</kbd> or click to start</p></div>`,
-    [STATE.MENU]: () => `<div class="wall"><h2>Super Skidders</h2>${list(["Quick race", "Championship", "Random track", "Track editor", `Weapons <small>${weaponsOn ? "On" : "Off"}</small>`, "How to play", `Graphics <small>${qualityName()}</small>`, `Sound <small>${audio.soundOn ? "On" : "Off"}</small>`], ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`,
+    [STATE.MENU]: () => {
+        const p = MENU_PAGES[ui.menuPage];
+        return `<div class="wall"><h2>${p.title}</h2>${list(p.items.map(([name, value]) => name + (value ? ` <small>${value()}</small>` : "")), ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`;
+    },
     [STATE.CARSEL]: () => {
         const t = CAR_TYPES[ui.carSelIdx], s = t.stats, bar = (n, v) => `<span>${n}</span><i><i style="width:${(clamp(v, 0.06, 1) * 100).toFixed(0)}%"></i></i>`;
         return `<div class="garage"></div><div class="top"><h2>Choose your car</h2></div><button class="arrow l" data-k="ArrowLeft" aria-label="Previous car">◀</button><button class="arrow r" data-k="ArrowRight" aria-label="Next car">▶</button>

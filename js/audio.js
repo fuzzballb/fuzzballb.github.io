@@ -8,7 +8,6 @@ const audio = {
     masterBus: null, // everything routes through here (mute)
     sfxGain: null,
     musicGain: null,
-    skidGain: null,
     soundToast: 0,
     soundOn: loadPref("sound", "on") !== "off",
 };
@@ -23,7 +22,11 @@ function initAudio() {
     // Master bus: one mute switch for everything
     audio.masterBus = audio.ctx.createGain();
     audio.masterBus.gain.value = audio.soundOn ? 1 : 0;
-    audio.masterBus.connect(audio.ctx.destination);
+    // catches the peaks when a car blows up right next to you
+    const limit = audio.ctx.createDynamicsCompressor();
+    limit.threshold.value = -4; limit.knee.value = 3; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.16;
+    audio.masterBus.connect(limit);
+    limit.connect(audio.ctx.destination);
     audio.sfxGain = audio.ctx.createGain();
     audio.sfxGain.gain.value = 0.5;
     audio.sfxGain.connect(audio.masterBus);
@@ -57,29 +60,7 @@ function initAudio() {
     audio.engineNodes.terrainGain = terrainGain;
     audio.engineNodes.terrainFilter = terrainFilter;
 
-    // Tyre squeal channel (player slide)
-    const skidSrc = audio.ctx.createBufferSource();
-    skidSrc.buffer = audio.noiseBuffer;
-    skidSrc.loop = true;
-    const skidFilter = audio.ctx.createBiquadFilter();
-    skidFilter.type = "bandpass";
-    skidFilter.frequency.value = 1300;
-    skidFilter.Q.value = 1.4;
-    audio.skidGain = audio.ctx.createGain();
-    audio.skidGain.gain.value = 0;
-    skidSrc.connect(skidFilter);
-    skidFilter.connect(audio.skidGain);
-    audio.skidGain.connect(audio.masterBus);
-    skidSrc.start();
-}
-
-function setSkidLevel(x) {
-    if (!audio.skidGain || !audio.ctx) return;
-    audio.skidGain.gain.setTargetAtTime(
-        x * 0.3,
-        audio.ctx.currentTime,
-        0.05,
-    );
+    initTyres(); // js/sfx.js
 }
 
 function silenceEngines() {
@@ -90,7 +71,7 @@ function silenceEngines() {
         audio.ctx.currentTime,
         0.05,
     );
-    setSkidLevel(0);
+    silenceTyres();
 }
 
 function toggleSound() {
@@ -188,11 +169,6 @@ function sfxNoise(vol, dur, from, to, type = "lowpass", q = 0.8) {
     src.stop(t + dur + 0.05);
 }
 const sfxLaunch = (vol) => sfxNoise(0.55 * vol, 0.55, 2600, 500, "bandpass");
-function sfxExplosion(vol) {
-    sfxNoise(1.1 * vol, 1.1, 2200, 90);
-    if (vol > 0.05) sfxThud(Math.min(1, vol * 1.2));
-}
-
 function sfxFanfare(win) {
     if (win) {
         const notes = [523, 659, 784, 1047, 784, 1047];
@@ -335,7 +311,7 @@ function updateEngineSound(dt) {
     const done = race.finished || race.results.some((r) => r.name === "Player");
     if (gameState !== STATE.RACING || done || isCountingDown()) {
         audio.engineNodes.terrainGain.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05);
-        setSkidLevel(0);
+        silenceTyres();
         return;
     }
     const speed = Math.abs(car.speed);
@@ -394,12 +370,7 @@ function updateEngineSound(dt) {
         audio.engineNodes.terrainGain.gain.setTargetAtTime(0, t, 0.05);
     }
 
-    // Tyre squeal from sliding
-    const skidLvl =
-        car.airHeight <= 0
-            ? Math.min(1, Math.max(0, (car.slip - 2.5) / 6))
-            : 0;
-    setSkidLevel(skidLvl);
+    updateTyres(onTrack);
 }
 
 // Start audio on first user interaction (browser requirement)

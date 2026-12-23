@@ -178,8 +178,12 @@ function initEngines() {
     wet.gain.value = 0.22;
     low.connect(warmth); warmth.connect(presence); presence.connect(comp); comp.connect(bus);
     presence.connect(echo); echo.connect(wet); wet.connect(bus);
-    bus.connect(audio.masterBus);
-    audio.engineNodes = { bus, warmth, presence, send: null };
+    // Closed whenever the engines are off. The sound card does the fading, so
+    // it works even while the page is too busy (loading a track) to make sound.
+    const gate = ctx.createGain();
+    gate.gain.value = 0;
+    bus.connect(gate); gate.connect(audio.masterBus);
+    audio.engineNodes = { gate, bus, warmth, presence, send: null };
 
     const fallback = () => {
         const Voice = engineDSP(), voices = drives.map(() => new Voice(sr));
@@ -215,9 +219,11 @@ registerProcessor("engines", class extends AudioWorkletProcessor {
     }).catch(fallback).finally(() => URL.revokeObjectURL(url));
 }
 
-function sendEngines() {
+function sendEngines(open = 1) {
     const E = audio.engineNodes;
-    if (!E || !E.send) return;
+    if (!E) return;
+    if (E.open !== open) E.gate.gain.setTargetAtTime((E.open = open), audio.ctx.currentTime, 0.012);
+    if (!E.send) return;
     E.bus.gain.value = _tuneAudio.masterVolume;
     E.presence.gain.value = _tuneAudio.presenceGain;
     E.warmth.gain.value = _tuneAudio.warmthGain;
@@ -225,7 +231,7 @@ function sendEngines() {
 }
 function muteEngines() {
     for (const d of drives) d.vol = d.load = 0;
-    sendEngines();
+    sendEngines(0);
 }
 
 // Gearbox and clutch: turns how a car is moving into revs and throttle
@@ -292,7 +298,7 @@ function driveEngines(dt) {
             P.rpm += (want - P.rpm) * (1 - Math.exp(-dt * (gas ? 7 : 4)));
             P.load = gas;
         } else runDrive(P, kind, Math.abs(car.speed) / car.maxSpeed, gas * lift, car.slip || 0, airClearance(car) > 0.4, dt);
-        P.vol = 1;
+        P.vol = car.wreck > 0 ? 0 : 1; // blown up: silence
         P.pan = P.far = 0;
     } else P.vol = P.load = 0;
     for (let i = 1; i < ENGINE_VOICES; i++) {
@@ -303,6 +309,7 @@ function driveEngines(dt) {
         runDrive(base, engineKind(ai), wait ? 0 : ai.speed / ai.maxSpeed, wait ? 0.12 : ai.throttle || 0, ai.slip || 0, airClearance(ai) > 0.4, dt);
         d.kind = base.kind; d.red = base.red; d.load = base.load;
         hear(d, ai, 34, racing ? 0.6 : 0.5);
+        if (ai.wreck > 0) d.vol = 0;
         d.rpm = base.rpm * d.send;
     }
     sendEngines();

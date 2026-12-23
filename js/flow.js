@@ -362,8 +362,34 @@ function resumePause() {
     gameState = STATE.RACING;
 }
 
+// Main menu and its "Tracks" page: [label, current value, action]
+const pickCar = (mode) => () => {
+    raceMode = mode;
+    gameState = STATE.CARSEL;
+};
+const openPage = (page, idx = 0) => () => {
+    ui.menuPage = page;
+    ui.menuIdx = idx;
+};
+const MENU_PAGES = {
+    main: { title: "Super Skidders", items: [
+        ["Quick race", null, pickCar("quick")],
+        ["Championship", null, pickCar("champ")],
+        ["Tracks", null, openPage("tracks")],
+        ["Difficulty", () => difficulty().name, () => cycleDifficulty()],
+        ["Weapons", () => (weaponsOn ? "On" : "Off"), () => toggleWeapons()],
+        ["How to play", null, () => (gameState = STATE.HOWTO)],
+        ["Graphics", () => qualityName(), () => cycleQuality()],
+        ["Sound", () => (audio.soundOn ? "On" : "Off"), () => toggleSound()],
+    ] },
+    tracks: { title: "Tracks", items: [
+        ["Random track", null, pickCar("random")],
+        ["Track editor", null, () => openEditor()],
+        ["Back", null, openPage("main", 2)],
+    ] },
+};
 function menuKey(k) {
-    const count = 8;
+    const { items } = MENU_PAGES[ui.menuPage], count = items.length;
     if (k === "ArrowUp" || k === "w" || k === "W") {
         ui.menuIdx = (ui.menuIdx + count - 1) % count;
         sfxMenuMove();
@@ -372,29 +398,11 @@ function menuKey(k) {
         sfxMenuMove();
     } else if (k === "Enter" || k === " ") {
         sfxMenuSelect();
-        if (ui.menuIdx === 0) {
-            raceMode = "quick";
-            gameState = STATE.CARSEL;
-        } else if (ui.menuIdx === 1) {
-            raceMode = "champ";
-            gameState = STATE.CARSEL;
-        } else if (ui.menuIdx === 2) {
-            raceMode = "random";
-            gameState = STATE.CARSEL;
-        } else if (ui.menuIdx === 3) {
-            openEditor();
-        } else if (ui.menuIdx === 4) {
-            toggleWeapons();
-        } else if (ui.menuIdx === 5) {
-            gameState = STATE.HOWTO;
-        } else if (ui.menuIdx === 6) {
-            cycleQuality();
-        } else {
-            toggleSound();
-        }
+        items[ui.menuIdx][2]();
     } else if (k === "Escape") {
         sfxMenuMove();
-        gameState = STATE.TITLE;
+        if (ui.menuPage === "main") gameState = STATE.TITLE;
+        else openPage("main", 2)();
     }
 }
 

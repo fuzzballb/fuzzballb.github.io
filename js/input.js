@@ -190,7 +190,7 @@ function uiKey(k) {
         case STATE.TITLE:
             if (k === "Enter" || k === " ") {
                 sfxMenuSelect();
-                ui.menuIdx = 0;
+                openPage("main")();
                 gameState = STATE.MENU;
             }
             break;

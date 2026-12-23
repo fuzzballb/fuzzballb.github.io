@@ -9,7 +9,7 @@ const WEAPONS = [
     { id: "mine", name: "Mine", ammo: 3, damage: 42 },
 ];
 const W_ID = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
-const WRECK_TIME = 2.6, STUN_TIME = 0.9, MAX_MINES = 24, MAX_SHOTS = 24;
+const WRECK_TIME = 3.6, STUN_TIME = 0.9, MAX_MINES = 24, MAX_SHOTS = 24;
 const shots = []; // missiles in flight, orbiters included
 const mines = [];
 const lockOn = { on: false, beep: 0 }; // a homing missile is after the player
@@ -26,6 +26,7 @@ const canBeHit = (o) => !(o.wreck > 0) && !(o.grace > 0) && !hasFinished(o);
 function resetWeapons() {
     shots.length = mines.length = 0;
     lockOn.on = false;
+    clearWrecks();
     for (const o of racers()) {
         o.ammo = weaponsOn ? WEAPONS.map((w) => w.ammo) : null;
         o.armour = 100;
@@ -128,7 +129,8 @@ function hitCar(o, damage, by) {
     if (dead) {
         o.wreck = WRECK_TIME;
         o.stun = 0;
-        explode(o.col, o.row, altitude(o), 2);
+        blowUp(o);
+        sfxExplosion(earshot(o), true);
         if (o === car) toast(by === car ? "Wrecked by your own weapon" : nice(by.name) + " wrecked you", 2200);
         else if (by === car) toast("You wrecked " + nice(o.name), 2200);
     } else {
@@ -265,5 +267,5 @@ function aiTrigger(ai, dt) {
         const t = carAhead(ai, 70);
         if (t && canBeHit(t)) pick.push("homing");
     }
-    if (pick.length && fireWeapon(ai, W_ID[pick[Math.floor(Math.random() * pick.length)]])) ai.trigger = 8 + Math.random() * 8;
+    if (pick.length && fireWeapon(ai, W_ID[pick[Math.floor(Math.random() * pick.length)]])) ai.trigger = (8 + Math.random() * 8) * difficulty().calm;
 }

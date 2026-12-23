@@ -592,6 +592,14 @@ function helmet(col) {
     g.add(mesh(new THREE.SphereGeometry(0.153, 24, 10, -1.15 + Math.PI, 2.3, 1.12, 0.62).scale(1.13, 1.02, 0.97), carMaterials().glass, false));
     return g;
 }
+// Round headlamps for bodies that have none built in
+function addLamps(grp, x, y, z, r) {
+    const cm = carMaterials(), headM = cm.lens.clone(), each = (f) => mergeParts([z, -z].map(f));
+    grp.add(mesh(each((s) => new THREE.SphereGeometry(r, 18, 12).scale(0.5, 1, 1).translate(x, y, s)), headM, false));
+    grp.add(mesh(each((s) => new THREE.TorusGeometry(r, r * 0.16, 8, 24).rotateY(Math.PI / 2).translate(x, y, s)), cm.chrome));
+    grp.add(mesh(each((s) => new THREE.CylinderGeometry(r, r * 0.5, r * 1.6, 20).rotateZ(-Math.PI / 2).translate(x - r * 0.8, y, s)), cm.black));
+    return headM;
+}
 function buildFormula(colors, num, seed) {
     const cm = carMaterials(), grp = new THREE.Group();
     const pm = new THREE.MeshPhysicalMaterial({ color: colors.top, roughness: 0.32, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 });
@@ -646,7 +654,8 @@ function buildFormula(colors, num, seed) {
     }
     const tailM = new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1208, emissiveIntensity: 0.4 });
     grp.add(mesh(box(0.05, 0.09, 0.12, -2.2, 0.36, 0), tailM, false));
-    return { grp, wh: { f: 1.5, b: -1.5, r: 0.34, t: 0.78, w: 0.34, wb: 0.42 }, tailM, rim: "slick", rimCol: 0x1b1c20, open: true, lamp: [2.3, 0.4, 0.2] };
+    const headM = addLamps(grp, 1.86, 0.44, 0.25, 0.075);
+    return { grp, headM, wh: { f: 1.5, b: -1.5, r: 0.34, t: 0.78, w: 0.34, wb: 0.42 }, tailM, rim: "slick", rimCol: 0x1b1c20, open: true, lamp: [1.9, 0.44, 0.25] };
 }
 
 function buildPig(colors, num) {
@@ -737,7 +746,8 @@ function buildPig(colors, num) {
     grp.add(mesh(mergeParts(eng), cm.steel));
     const tailM = new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1208, emissiveIntensity: 0.4 });
     grp.add(mesh(mergeParts([box(0.04, 0.07, 0.14, -1.53, 0.48, 0.34), box(0.04, 0.07, 0.14, -1.53, 0.48, -0.34)]), tailM, false));
-    return { grp, wh: { f: 0.98, b: -0.96, r: 0.27, t: 0.82, w: 0.27 }, tailM, rim: "slick", rimCol: 0xd8b13a, open: true, lamp: [1.6, 0.5, 0.3] };
+    const headM = addLamps(grp, 1.74, 0.5, 0.38, 0.095);
+    return { grp, headM, wh: { f: 0.98, b: -0.96, r: 0.27, t: 0.82, w: 0.27 }, tailM, rim: "slick", rimCol: 0xd8b13a, open: true, lamp: [1.8, 0.5, 0.38] };
 }
 
 // Player-made OBJ bodies get the same paint, glass and wheels treatment
@@ -787,8 +797,9 @@ function getModel(shape, colors, num, seed) {
     if (!modelCache.has(key)) modelCache.set(key, buildCarModel(shape, colors, num, seed));
     return modelCache.get(key);
 }
-const carLights = [];
+const carLights = [], BEAM = 120;
 function buildRaceCars() {
+    clearWrecks();
     for (const m of raceModels) scene.remove(m.model.root);
     raceModels = [];
     aiCars.forEach((ai) => {
@@ -805,14 +816,16 @@ function buildRaceCars() {
         if (m.model.headM) m.model.headM.emissiveIntensity = on ? 9 : 0.5;
         m.model.tailBase = on ? 1.6 : 0.25;
     }
-    // one real spotlight pair for the featured car at dusk
+    if (weaponsOn) for (const m of raceModels) m.model.wreck ||= buildWreck(m.model);
+    // two real beams, one per headlamp, for every car
     for (const l of carLights) l.removeFromParent();
     carLights.length = 0;
-    if (currentLevel.look.lights) {
-        const f = raceModels[raceModels.length - 1].model;
-        const s = new THREE.SpotLight(0xffe6bd, 160, 38, 0.5, 0.75, 1.6);
-        s.position.set(f.lamp[0], f.lamp[1], 0);
-        s.target.position.set(f.lamp[0] + 10, -0.4, 0);
+    if (currentLevel.look.lights) for (const { obj, model: f } of raceModels) for (const side of [1, -1]) {
+        const s = new THREE.SpotLight(0xffe6bd, BEAM, 38, 0.56, 0.9, 1.25);
+        s.position.set(f.lamp[0] - 0.35, f.lamp[1], side * f.lamp[2]);
+        // dipped, so the light starts just ahead of the bumper, and nearly parallel
+        s.target.position.set(f.lamp[0] + 10, f.lamp[1] - 4.2, side * (f.lamp[2] + 0.1));
+        s.userData.car = obj;
         f.tilt.add(s, s.target);
         carLights.push(s, s.target);
     }

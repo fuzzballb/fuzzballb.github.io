@@ -253,6 +253,20 @@ function tyreEffects(o, dt, onTrack, hb) {
         spawnDust(o.col - Math.cos(o.angle), o.row - Math.sin(o.angle), getTerrainHeight(o.col, o.row, o), 1, currentLevel.look.dust);
 }
 
+// ── Difficulty: how quick the rivals are, and how long they hold fire ──
+const DIFFICULTY = [
+    { id: "easy", name: "Easy", pace: 0.84, calm: 2.4 },
+    { id: "normal", name: "Normal", pace: 0.92, calm: 1.5 },
+    { id: "hard", name: "Hard", pace: 1, calm: 1 },
+];
+let diffIdx = DIFFICULTY.findIndex((d) => d.id === loadPref("difficulty", "hard"));
+if (diffIdx < 0) diffIdx = 2;
+const difficulty = () => DIFFICULTY[diffIdx];
+function cycleDifficulty() {
+    diffIdx = (diffIdx + 1) % DIFFICULTY.length;
+    savePref("difficulty", difficulty().id);
+}
+
 // ── AI ─────────────────────────────────────────────────────────────────
 function initAICars(demo = false) {
     aiCars.length = 0;
@@ -262,13 +276,13 @@ function initAICars(demo = false) {
     const rot = Math.max(0, trackIndex()) % roster.length;
     roster = roster.slice(rot).concat(roster.slice(0, rot));
     const count = demo ? 4 : 3;
-    const pace = currentLevel.aiSpeed || 14;
+    const pace = currentLevel.aiSpeed || 14, k = demo ? 1 : difficulty().pace;
     for (let i = 0; i < count; i++) {
         const drv = roster[i % roster.length];
         const ai = {
             ...drv,
-            maxSpeed: 22.1 + (pace - 13) * 0.6 + (2 - i) * 0.7, // front row is quickest
-            latGrip: 22.5 + (pace - 13) * 1.8 + (2 - i) * 1.1,
+            maxSpeed: (22.1 + (pace - 13) * 0.6 + (2 - i) * 0.7) * k, // front row is quickest
+            latGrip: (22.5 + (pace - 13) * 1.8 + (2 - i) * 1.1) * k * k,
             grip: 8.5, lap: 0, crossedStart: false, reachedFarSide: false,
             wander: Math.random() * 100, lane: 0, pathIdx: slots[i].idx,
         };
@@ -439,7 +453,7 @@ function resetTrain() {
         return;
     }
     // due at the jump just as the pack gets there for the first time
-    const cycle = MAP_SIZE + trainLen() + 25, eta = 5.5 + (rail.jump * pathStep) / 19;
+    const cycle = MAP_SIZE + trainLen() + 25, eta = 5.5 + 4 * (PACE - 1) + (rail.jump * pathStep) / 19;
     TRAIN.at = (((racePath[rail.jump][1] + 30 - rail.y0 - TRAIN.speed * eta) % cycle) + cycle) % cycle;
 }
 function moveTrain(dt) {
@@ -477,8 +491,8 @@ function knockBack(o) {
 // ── Per-frame simulation ───────────────────────────────────────────────
 function simulate(dt) {
     // small fixed-size steps: identical handling at 60, 144 or 30 fps
-    const n = Math.max(1, Math.ceil(dt * 120 - 0.01));
-    for (let i = 0; i < n; i++) step(dt / n);
+    const t = dt * PACE, n = Math.max(1, Math.ceil(t * 120 - 0.01));
+    for (let i = 0; i < n; i++) step(t / n);
     updateEngineSound(dt);
     if (gameState === STATE.RACING) updateRumble(dt);
 }

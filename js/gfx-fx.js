@@ -134,12 +134,16 @@ function updateCamera(dt) {
     const f = demoFocus();
     if (!f) return;
     const y = (f.airborne ? f.jumpBaseH + f.airHeight : getTerrainHeight(f.col, f.row, f)) * HS;
+    // from the driver's seat, a wreck is watched from outside
+    const mode = camMode === 2 && f.wreck > 0 ? 1 : camMode;
+    if (mode !== cs.mode) cs.cut = true;
+    cs.mode = mode;
     const P = new V3(f.col, y, f.row), racing = f === car, cut = cs.cut, e = (k) => (cut ? 1 : 1 - Math.exp(-dt * k));
     const wide = window.innerWidth / window.innerHeight;
     uCarPos.value.copy(P).y += 0.5;
     uSee.value = 0;
     let fov = 40, blur = 0, rad = 48;
-    if (racing && camMode === 0) {
+    if (racing && mode === 0) {
         // The original three-quarter view, now with a real lens
         const lead = new V3(f.vx || 0, 0, f.vy || 0).multiplyScalar(0.3);
         const tgt = P.clone().add(lead);
@@ -156,13 +160,13 @@ function updateCamera(dt) {
         uFocus.value.copy(cs.look);
     } else if (racing) {
         const vang = f.speed > 3 ? Math.atan2(f.vy, f.vx) : f.angle;
-        const aim = f.angle + angDiff(vang - f.angle) * (camMode === 1 ? 0.35 : 0);
+        const aim = f.angle + angDiff(vang - f.angle) * (mode === 1 ? 0.35 : 0);
         if (cut) cs.head = aim;
-        cs.head += angDiff(aim - cs.head) * e(camMode === 1 ? 7 : 30);
+        cs.head += angDiff(aim - cs.head) * e(mode === 1 ? 7 : 30);
         const c = Math.cos(cs.head), s = Math.sin(cs.head), sp = clamp(Math.abs(f.speed) / 27, 0, 1);
         if (cut) cs.up = P.y;
         cs.up += (P.y - cs.up) * e(9);
-        if (camMode === 1) {
+        if (mode === 1) {
             const d = lerp(4.5, 5.0, sp) * (wide < 1 ? 1.35 : 1);
             const px = P.x - c * d, pz = P.z - s * d;
             const gy = clamp(px, 0, 200) === px && clamp(pz, 0, 200) === pz ? worldY(px, pz) : cs.up;

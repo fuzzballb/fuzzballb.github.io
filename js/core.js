@@ -5,7 +5,8 @@ const MAX_ELEVATION = 12;
 const WATER_LEVEL = 3;
 const WATER_H = 0.3; // heightMap value where water starts
 const HS = 0.41; // world units per elevation unit (matches the old iso projection)
-const KMH = 5.4; // 1 tile ~ 1.5 m, so tiles/s -> km/h
+const PACE = 1.2; // the whole race runs this much faster, so cars, jumps, shots and train stay in tune
+const KMH = 5.4 * PACE; // 1 tile ~ 1.5 m, so tiles/s -> km/h
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => {
@@ -36,6 +37,7 @@ let gameState = STATE.LOADING;
 let raceMode = "quick"; // 'quick' | 'champ' | 'random' (random picks a track at car-select confirm)
 // Menu/carousel selection per screen
 const ui = {
+    menuPage: "main",
     menuIdx: 0,
     carSelIdx: 0,
     trackSelIdx: 0,
