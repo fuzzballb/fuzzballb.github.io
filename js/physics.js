@@ -63,6 +63,7 @@ function updateCar(dt) {
         steer = gamepadState.steer;
         digital = false;
     }
+    if (car.wreck > 0) steer = 0;
     // keys ramp in over a few frames, so taps give fine corrections
     car.steer += (steer - car.steer) * Math.min(1, dt * (digital ? 13 : 24));
     const sf = Math.min(1, Math.abs(car.speed) / car.maxSpeed);
@@ -78,6 +79,10 @@ function updateCar(dt) {
     if (gamepadState.connected) {
         if (gamepadState.accel > 0.05) gas = Math.max(gas, gamepadState.accel);
         if (gamepadState.brake > 0.05) brk = Math.max(brk, gamepadState.brake);
+    }
+    if (dazed(car)) {
+        gas = brk = 0;
+        car.speed *= Math.exp(-dt * (car.wreck > 0 ? 4 : 0.8));
     }
     car.throttle = gas;
     car.braking = brk > 0 && car.speed > 0.5 ? brk : 0;
@@ -254,7 +259,7 @@ function initAICars(demo = false) {
     const slots = getStartFormation();
     const playerTop = CAR_TYPES[ui.carSelIdx].colors.top;
     let roster = AI_POOL.filter((d) => demo || d.colors.top !== playerTop);
-    const rot = LEVELS.indexOf(currentLevel) % roster.length;
+    const rot = Math.max(0, trackIndex()) % roster.length;
     roster = roster.slice(rot).concat(roster.slice(0, rot));
     const count = demo ? 4 : 3;
     const pace = currentLevel.aiSpeed || 14;
@@ -297,6 +302,11 @@ function updateAICars(dt) {
                 if (fwd < 3.4 && Math.abs(lat) < 1.1 && o.speed < ai.speed) boxed = 0.9;
             }
         }
+        // most mines get spotted in time
+        for (const m of mines) {
+            const dx = m.col - ai.col, dy = m.row - ai.row, fwd = dx * c + dy * s, lat = -dx * s + dy * c;
+            if (m.seen && fwd > 0 && fwd < 13 && Math.abs(lat) < 1.9) want = ai.lane + (lat > 0 ? -2.6 : 2.6);
+        }
         ai.lane += (clamp(want, -3.2, 3.2) - ai.lane) * Math.min(1, dt * 1.8);
 
         // ── steer at a point down the racing line
@@ -320,6 +330,7 @@ function updateAICars(dt) {
             v *= 1 - clamp(gap * 0.22, -0.045, 0.06);
         }
         v *= boxed;
+        if (dazed(ai)) v = ai.wreck > 0 ? 0 : ai.speed * 0.9;
         const dv = v - ai.speed;
         ai.braking = dv < -1.5 ? 1 : 0;
         ai.throttle = dv > 0 ? 1 : 0;
@@ -333,7 +344,7 @@ function updateAICars(dt) {
         tyreEffects(ai, dt, onTrack, false);
 
         // stuck against something: put it back on the line
-        ai.stuck = ai.speed < 1.5 ? (ai.stuck || 0) + dt : 0;
+        ai.stuck = ai.speed < 1.5 && !dazed(ai) ? (ai.stuck || 0) + dt : 0;
         if (ai.stuck > 3) {
             const p = linePoint(ai.pathIdx + 4), i = (ai.pathIdx + 4) % n;
             ai.col = p[0];
@@ -423,6 +434,10 @@ const trainLen = () => TRAIN.count * (TRAIN.wagon + TRAIN.gap);
 const trainHead = () => rail.y0 + TRAIN.at;
 function resetTrain() {
     if (!rail) return;
+    if (rail.jump < 0) {
+        TRAIN.at = 60;
+        return;
+    }
     // due at the jump just as the pack gets there for the first time
     const cycle = MAP_SIZE + trainLen() + 25, eta = 5.5 + (rail.jump * pathStep) / 19;
     TRAIN.at = (((racePath[rail.jump][1] + 30 - rail.y0 - TRAIN.speed * eta) % cycle) + cycle) % cycle;
@@ -434,7 +449,7 @@ function moveTrain(dt) {
     for (const o of [car, ...aiCars]) if (trainHits(o)) knockBack(o);
 }
 function trainHits(o) {
-    if (o.deck || Math.abs(o.col - rail.x) > 1.9 || (o === car && gameState !== STATE.RACING)) return false;
+    if (rail.jump < 0 || o.deck || Math.abs(o.col - rail.x) > 1.9 || (o === car && gameState !== STATE.RACING)) return false;
     const h = trainHead();
     return o.row < h + 0.8 && o.row > h - trainLen() - 0.8 && altitude(o) < rail.z + TRAIN.top;
 }
@@ -470,7 +485,7 @@ function simulate(dt) {
 function step(dt) {
     if (gameState === STATE.RACING) {
         updateCountdown();
-        if (race.firstFinishTime > 0 && !race.finished && performance.now() - race.firstFinishTime >= FINISH_WINDOW_MS) finalizeRace();
+        if (race.firstFinishTime > 0 && !race.finished && performance.now() - race.firstFinishTime >= finishWindow()) finalizeRace();
         const done = race.results.some((r) => r.name === "Player");
         if (isCountingDown()) {
             pollGamepad();
@@ -484,6 +499,7 @@ function step(dt) {
     } else updateAICars(dt);
     resolveCollisions();
     moveTrain(dt);
+    updateWeapons(dt);
 }
 // After the flag the player's car is driven round by itself
 function coast(o, dt) {

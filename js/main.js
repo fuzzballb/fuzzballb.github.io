@@ -6,7 +6,7 @@ function worldSteps() {
         ["Putting up the barriers", buildTrackside],
         ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
-        ["Warming the tyres", () => { flushSkids(true); renderer.compile(scene, cam); }],
+        ["Warming the tyres", () => { flushSkids(true); buildWeapons(); renderer.compile(scene, cam); }],
     ];
 }
 function cycleQuality() {
@@ -49,6 +49,13 @@ function gameLoop(ts) {
         perf.reset();
         return;
     }
+    if (gameState === STATE.EDIT) {
+        perf.reset();
+        drawMenus();
+        drawHud();
+        editorFrame();
+        return;
+    }
     perf.tick(raw);
     if (raw > 0) fpsS = lerp(fpsS, 1 / raw, 0.05);
     handleMenuGamepad();
@@ -71,10 +78,13 @@ function renderWorld(dt) {
     for (const m of raceModels) {
         poseCar(m.obj, m.model, dt || 1e-4);
         m.model.root.visible = !(m.obj === car && camMode === 2 && gameState === STATE.RACING && race.results.length < 0);
+        // just repaired: flickers while nothing can hurt it
+        if (m.obj.grace > 0 && !m.obj.stun && uTime.value % 0.16 < 0.06) m.model.root.visible = false;
         if (m.obj === car) m.model.body.visible = true;
     }
     flushSkids();
     if (dt || cs.cut) updateCamera(dt || 0.016);
+    updateWeaponsView();
     updateFx(dt);
     updateTreeLOD();
     updateTrackside();
@@ -99,13 +109,14 @@ window.SKID = {
     race, car, aiCars, champ, wrongWay, LEVELS, CAR_TYPES, startLevel, finalizeRace, enterTitle, generateWorld,
 };
 
-queueLoad("Surveying the tracks", () => (layouts = LEVELS.map(layoutOf)));
+queueLoad("Surveying the tracks", () => { loadTracks(); allTracks().forEach(trackInfo); });
 queueLoad("Mixing the asphalt", () => { resizeGfx(); setGroundTextures(); });
 queueLoad("Growing the trees", () => { buildSpecies(); initFx(); carMaterials(); });
 currentLevel = LEVELS[demoLevelIdx++];
 queueWorld(() => {
     showDemo();
     gameState = STATE.TITLE;
+    openSharedTrack();
 });
 restoreStoredCars();
 loadCustomCars();

@@ -10,9 +10,10 @@ function toast(t, ms = 1500) {
     clearTimeout(toastT);
     toastT = setTimeout(() => $("toast").classList.remove("on"), ms);
 }
-let layouts = [];
-function layoutSvg(i) {
-    const { pts } = layouts[i];
+// home-made names come from anyone, so they are always escaped
+const trackName = (l) => (l.custom ? esc(l.name) : nice(l.name));
+function layoutSvg(l) {
+    const { pts } = trackInfo(l);
     let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
     for (const [x, y] of pts) {
         a = Math.min(a, x);
@@ -20,7 +21,7 @@ function layoutSvg(i) {
         b = Math.min(b, y);
         d = Math.max(d, y);
     }
-    const path = "M" + pts.filter((_, k) => k % 5 === 0).map((p) => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L") + "Z", s = pts[0], t = pts[4], l = Math.hypot(t[0] - s[0], t[1] - s[1]) || 1, nx = -(t[1] - s[1]) / l, ny = (t[0] - s[0]) / l;
+    const path = "M" + pts.filter((_, k) => k % 5 === 0).map((p) => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L") + "Z", s = pts[0], t = pts[4], len = Math.hypot(t[0] - s[0], t[1] - s[1]) || 1, nx = -(t[1] - s[1]) / len, ny = (t[0] - s[0]) / len;
     return `<svg viewBox="${a - 6} ${b - 6} ${c - a + 12} ${d - b + 12}" fill="none" stroke-linejoin="round"><path d="${path}" stroke="currentColor" stroke-width="5"/><path d="M${s[0] - nx * 6} ${s[1] - ny * 6}L${s[0] + nx * 6} ${s[1] + ny * 6}" stroke="#c4231d" stroke-width="3.4"/></svg>`;
 }
 const list = (items, sel) => `<div class="list">${items.map((t, i) => `<button data-i="${i}" class="${i === sel ? "sel" : ""}">${t}</button>`).join("")}</div>`;
@@ -40,19 +41,19 @@ const SCREENS = {
         return `<div class="cover"></div><div class="wall"><div class="logo"><span>Super</span>Skidders</div></div><div class="load"><p>${esc(loadQueue[0] ? loadQueue[0].label : "Ready")}</p><div class="kerb" style="clip-path:inset(0 ${(100 - f * 100).toFixed(0)}% 0 0)"></div></div>`;
     },
     [STATE.TITLE]: () => `<div class="wall"><div class="logo"><span>Super</span>Skidders</div><div class="kerb"></div><p class="press"><kbd>Enter</kbd> or click to start</p></div>`,
-    [STATE.MENU]: () => `<div class="wall"><h2>Super Skidders</h2>${list(["Quick race", "Championship", "Random track", "How to play", `Graphics <small>${qualityName()}</small>`, `Sound <small>${audio.soundOn ? "On" : "Off"}</small>`], ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`,
+    [STATE.MENU]: () => `<div class="wall"><h2>Super Skidders</h2>${list(["Quick race", "Championship", "Random track", "Track editor", `Weapons <small>${weaponsOn ? "On" : "Off"}</small>`, "How to play", `Graphics <small>${qualityName()}</small>`, `Sound <small>${audio.soundOn ? "On" : "Off"}</small>`], ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`,
     [STATE.CARSEL]: () => {
         const t = CAR_TYPES[ui.carSelIdx], s = t.stats, bar = (n, v) => `<span>${n}</span><i><i style="width:${(clamp(v, 0.06, 1) * 100).toFixed(0)}%"></i></i>`;
         return `<div class="garage"></div><div class="top"><h2>Choose your car</h2></div><button class="arrow l" data-k="ArrowLeft" aria-label="Previous car">◀</button><button class="arrow r" data-k="ArrowRight" aria-label="Next car">▶</button>
 <div class="spec"><h2>${esc(nice(t.name))}</h2><p class="sub">${esc(t.desc)}</p><div class="bars">${bar("Speed", (s.maxSpeed - 19) / 10)}${bar("Acceleration", (s.accel - 12) / 14)}${bar("Grip", (s.grip - 4) / 11)}${bar("Turn-in", (s.turnSpeed - 1.6) / 1.6)}</div><p class="sub">${t.cylinders} cylinders</p><button class="go" data-k="Enter">${raceMode === "champ" ? "Start championship" : raceMode === "random" ? "Race" : "Choose track"}</button></div>
 <p class="hint foot"><span><kbd>← →</kbd> browse</span><span><kbd>Esc</kbd> back</span><span>Drop your own car files here to add them</span></p>`;
     },
-    [STATE.TRACKSEL]: () => `<div class="wall full"><div><h2>Choose a track</h2><div class="tracks">${LEVELS.map((l, i) => {
-        const r = recordOf(l);
-        return `<button data-i="${i}" class="${i === ui.trackSelIdx ? "sel" : ""}">${layoutSvg(i)}<strong>${nice(l.name)}</strong><em><span>${l.desc}</span></em><em><span>${l.laps} laps, ${(layouts[i].len * 1.5 / 1000).toFixed(2)} km</span><span>${isFinite(r) ? formatTime(r) : ""}</span></em></button>`;
-    }).join("")}</div>${keysHint(["Arrows", "choose"], ["Enter", "race"], ["Esc", "back"])}</div></div>`,
-    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Pigs grip surprisingly well.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
-    [STATE.PAUSED]: () => `<div class="wall pause"><h2>Paused</h2>${list(["Resume", "Restart race", "Quit to menu"], ui.pauseIdx)}</div>`,
+    [STATE.TRACKSEL]: () => `<div class="wall full"><div><h2>Choose a track</h2><div class="tracks">${allTracks().map((l, i) => {
+        const r = recordOf(l), q = trackInfo(l);
+        return `<button data-i="${i}" class="${i === ui.trackSelIdx ? "sel" : ""}">${layoutSvg(l)}<strong>${trackName(l)}</strong><em><span>${q.ok ? l.desc : "Needs fixing first"}</span>${l.custom ? `<span class="ed" data-e="${i}">Edit</span>` : ""}</em><em><span>${l.laps} laps, ${(q.len * 1.5 / 1000).toFixed(2)} km</span><span>${isFinite(r) ? formatTime(r) : ""}</span></em></button>`;
+    }).join("")}</div>${keysHint(["Arrows", "choose"], ["Enter", "race"], ...(customTracks.length ? [["E", "edit your own"]] : []), ["Esc", "back"])}</div></div>`,
+    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Left Shift</dt><dd>Fire, with weapons switched on (or F, or Enter)</dd><dt>1 to 5</dt><dd>Choose a weapon (or Q and E)</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera, X to fire, LB to choose</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Pigs grip surprisingly well. Weapons restock a little every lap, and a wreck costs you a few seconds.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
+    [STATE.PAUSED]: () => `<div class="wall pause"><h2>Paused</h2>${list(["Resume", "Restart race", raceMode === "test" ? "Back to the editor" : "Quit to menu"], ui.pauseIdx)}</div>`,
     [STATE.STANDINGS]: () => {
         const e = Object.entries(champ.points).sort((a, b) => b[1] - a[1]), last = champ.raceIdx + 1 >= LEVELS.length;
         return `<div class="wall"><h2>Standings</h2><p class="sub">After race ${champ.raceIdx + 1} of ${LEVELS.length}</p><table>${e.map(([n, p], i) => `<tr class="${n === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${championColorOf(n)}"></i>${nameOf(n)}</td><td class="n">+${champ.lastRacePts[n] || 0}</td><td class="n"><b>${p}</b></td></tr>`).join("")}</table><div class="list"><button class="sel" data-k="Enter">${last ? "Final result" : "Next: " + nice(LEVELS[champ.raceIdx + 1].name)}</button></div></div>`;
@@ -64,20 +65,28 @@ const SCREENS = {
     [STATE.RACING]: () => {
         const done = race.results.some((r) => r.name === "Player");
         if (!race.finished && !(race.firstFinishTime > 0 && done)) return "";
-        const ch = raceMode === "champ", rows = sortedResults(), wait = race.finished ? 0 : Math.ceil((FINISH_WINDOW_MS - performance.now() + race.firstFinishTime) / 1000), pr = rows.findIndex((r) => r.name === "Player") + 1;
-        return `<div class="wall race"><div class="res"><h2>${pr === 1 ? "You win" : "You finished " + ordinal(pr)}</h2><p class="sub">${nice(currentLevel.name)}${race.newRecord ? `. New lap record: ${formatTime(race.bestTime)}` : ""}</p><table><tr><th></th><th>Driver</th><th class="n">Time</th>${ch ? '<th class="n">Points</th>' : ""}</tr>${rows.map((r, i) => `<tr class="${r.name === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${r.color}"></i>${nameOf(r.name)}</td><td class="n">${isFinite(r.time) ? formatTime(r.time) : "Did not finish"}</td>${ch ? `<td class="n">${race.finished ? "+" + (champ.lastRacePts[r.name] || 0) : ""}</td>` : ""}</tr>`).join("")}</table>${race.finished ? `<div class="list" style="flex-direction:row"><button class="sel" data-k="Enter">Continue</button>${ch ? "" : '<button data-k="r">Race again</button>'}</div>` : `<p class="hint">Waiting for the others, ${wait} s</p>`}</div></div>`;
+        const ch = raceMode === "champ", rows = sortedResults(), wait = race.finished ? 0 : Math.ceil((finishWindow() - performance.now() + race.firstFinishTime) / 1000), pr = rows.findIndex((r) => r.name === "Player") + 1;
+        return `<div class="wall race"><div class="res"><h2>${pr === 1 ? "You win" : "You finished " + ordinal(pr)}</h2><p class="sub">${trackName(currentLevel)}${race.newRecord ? `. New lap record: ${formatTime(race.bestTime)}` : ""}</p><table><tr><th></th><th>Driver</th><th class="n">Time</th>${ch ? '<th class="n">Points</th>' : ""}</tr>${rows.map((r, i) => `<tr class="${r.name === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${r.color}"></i>${nameOf(r.name)}</td><td class="n">${isFinite(r.time) ? formatTime(r.time) : "Did not finish"}</td>${ch ? `<td class="n">${race.finished ? "+" + (champ.lastRacePts[r.name] || 0) : ""}</td>` : ""}</tr>`).join("")}</table>${race.finished ? `<div class="list" style="flex-direction:row"><button class="sel" data-k="Enter">Continue</button>${ch ? "" : '<button data-k="r">Race again</button>'}</div>` : `<p class="hint">Waiting for the others, ${wait} s</p>`}</div></div>`;
     },
 };
 let menuHtml = null;
 function drawMenus() {
+    if ($("editor").hidden === (gameState === STATE.EDIT)) $("editor").hidden = gameState !== STATE.EDIT;
     const html = SCREENS[gameState] ? SCREENS[gameState]() : "";
     if (html === menuHtml) return;
     menuHtml = html;
+    const at = $("menu").querySelector(".tracks")?.scrollTop || 0;
     $("menu").innerHTML = html;
+    const box = $("menu").querySelector(".tracks");
+    if (box) {
+        box.scrollTop = at;
+        box.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+    }
     $("menu").classList.toggle("on", !!html);
 }
 $("menu").addEventListener("click", (e) => {
-    const b = e.target.closest("button");
+    const b = e.target.closest("button"), ed = e.target.closest("[data-e]");
+    if (ed) return editTrack(allTracks()[+ed.dataset.e]);
     if (b && b.dataset.k) return uiKey(b.dataset.k);
     if (b && b.dataset.i !== undefined) {
         const i = +b.dataset.i;
@@ -160,6 +169,7 @@ function drawHud() {
     put("hRec", isFinite(rec) ? formatTime(rec) : "-");
     put("hSpd", String(Math.round(Math.hypot(car.vx, car.vy) * KMH)));
     $("hBar").style.transform = `scaleX(${clamp(Math.abs(car.speed) / car.maxSpeed, 0, 1).toFixed(3)})`;
+    drawArms();
     const all = [{ n: "Player", p: progressOf(playerPathIdx, race.lap), c: PLAYER_COLORS.top }, ...aiCars.map((a) => ({ n: a.name, p: progressOf(a.pathIdx, a.lap), c: a.colors.top }))];
     for (const a of all) {
         const f = race.results.findIndex((r) => r.name === a.n);
@@ -188,11 +198,29 @@ function drawHud() {
     dot(car, PLAYER_COLORS.top, 11);
     // centre messages
     let mid = "";
-    if (isCountingDown()) mid = `<b>${countdown.lights ? 4 - countdown.lights : ""}</b>${countdown.lights ? "" : `<b>${nice(currentLevel.name)}</b><p>${raceMode === "champ" ? `Race ${champ.raceIdx + 1} of ${LEVELS.length}, ` : ""}${race.totalLaps} laps</p>`}`;
+    if (isCountingDown()) mid = `<b>${countdown.lights ? 4 - countdown.lights : ""}</b>${countdown.lights ? "" : `<b>${trackName(currentLevel)}</b><p>${raceMode === "champ" ? `Race ${champ.raceIdx + 1} of ${LEVELS.length}, ` : ""}${race.totalLaps} laps</p>`}`;
     else if (countdown.active && countdown.go) mid = '<b class="go">Go!</b>';
-    else if (!race.finished && !done && race.firstFinishTime > 0) mid = `<p>Finish within</p><b class="warn">${Math.max(0, (FINISH_WINDOW_MS - now + race.firstFinishTime) / 1000).toFixed(1)}</b>`;
+    else if (!race.finished && !done && race.firstFinishTime > 0) mid = `<p>Finish within</p><b class="warn">${Math.max(0, (finishWindow() - now + race.firstFinishTime) / 1000).toFixed(1)}</b>`;
     else if (wrongWay.show && !done && !race.finished) mid = '<b class="warn">Wrong way</b>';
     put("mid", mid, "innerHTML");
+}
+const ARM_ICON = {
+    front: '<path d="M4 12h11M15 8l6 4-6 4zM4 9v6"/>',
+    rear: '<path d="M20 12H9M9 8l-6 4 6 4zM20 9v6"/>',
+    homing: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>',
+    orbit: '<circle cx="12" cy="12" r="8" stroke-dasharray="9 3.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>',
+    mine: '<path d="M4 16.5h16l-3-5.5H7zM12 11V7.5"/><circle cx="12" cy="5.5" r="1.8" fill="currentColor"/>',
+};
+function drawArms() {
+    const on = !!car.ammo;
+    if ($("arms").hidden === on) $("arms").hidden = !on;
+    document.body.classList.toggle("armed", on);
+    if (!on) return;
+    put("hArm", lockOn.on ? "Missile incoming" : car.wreck > 0 ? "Wrecked" : WEAPONS[car.weapon].name);
+    $("arms").classList.toggle("alert", lockOn.on);
+    put("hArms", WEAPONS.map((w, i) => `<li class="${i === car.weapon ? "sel" : ""}${car.ammo[i] ? "" : " out"}"><kbd>${i + 1}</kbd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${ARM_ICON[w.id]}</svg><b>${car.ammo[i]}</b></li>`).join(""), "innerHTML");
+    $("hArmour").style.transform = `scaleX(${(car.armour / 100).toFixed(3)})`;
+    $("hArmour").classList.toggle("low", car.armour < 45);
 }
 function drawTuning() {
     let t = $("tune");
@@ -229,6 +257,11 @@ for (const b of document.querySelectorAll("#touch button")) {
         e.preventDefault();
         if (k === "pause") {
             if (v) uiKey("Escape");
+            return;
+        }
+        if (k === "fire" || k === "weap") {
+            b.classList.toggle("on", v);
+            if (v) k === "fire" ? fireWeapon(car) : cycleWeapon(1);
             return;
         }
         held[k] = v;

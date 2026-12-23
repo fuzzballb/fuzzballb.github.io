@@ -19,6 +19,7 @@ let pathT = []; // unit tangents
 let pathCurv = null; // smoothed signed curvature (1/units)
 let pathKerb = null;
 let pathElev = null;
+let baseElev = null; // the hills alone, before bridges and jumps move the road
 let raceLine = null; // racing-line lateral offset per path point
 let lineSpeed = null; // cornering-limited speed per path point (relative to grip)
 let pathStep = 0.5;
@@ -35,7 +36,8 @@ const RAIL_CUT = 4.5; // how far the line lies below the road that jumps it
 const BRIDGE_H = 11;
 let checkpoints = [];
 
-const FINISH_WINDOW_MS = 10000;
+// wrecks spread the field out, so weapon races wait longer for stragglers
+const finishWindow = () => (weaponsOn ? 20000 : 10000);
 const race = {
     lap: 0, totalLaps: 3, lapStartTime: 0, bestTime: Infinity,
     nextCheckpoint: 0, checkpointsPassed: 0, totalCheckpoints: 0,
@@ -111,9 +113,10 @@ function resamplePath(raw) {
 }
 // Relax any bend tighter than the road is wide, so the inside edge
 // stays a curve instead of folding into a point
+let cornerPasses = 400; // the editor settles for fewer while a point is being dragged
 function openCorners(p) {
     const n = p.length, kMax = 1 / (halfW + 3.5);
-    for (let it = 0; it < 400; it++) {
+    for (let it = 0; it < cornerPasses; it++) {
         const w = new Float32Array(n);
         let any = false;
         for (let i = 0; i < n; i++) {
@@ -145,10 +148,11 @@ function smoothLoop(v, sigma) {
         k.push(w);
         sum += w;
     }
-    const out = new Float32Array(n);
+    const out = new Float32Array(n), wide = new Float64Array(n + 2 * r);
+    for (let i = 0; i < wide.length; i++) wide[i] = v[(i - r + n * 4) % n];
     for (let i = 0; i < n; i++) {
         let a = 0;
-        for (let j = -r; j <= r; j++) a += k[j + r] * v[(i + j + n * 4) % n];
+        for (let j = 0; j <= 2 * r; j++) a += k[j] * wide[i + j];
         out[i] = a / sum;
     }
     return out;
@@ -331,21 +335,30 @@ const onTarmac = (x, y, o) => roadDist(x, y, o) < halfW + 0.9;
 
 // Every place the road crosses itself: [earlier index, later index, |sin angle|, |cos angle|]
 function findCrossings() {
-    const n = racePath.length, out = [];
-    for (let i = 0; i < n; i++)
-        for (let j = i + 40; j < n; j++) {
+    const n = racePath.length, out = [], W = 128, cells = new Map(), key = (x, y) => Math.floor(x / 2) + 8 + (Math.floor(y / 2) + 8) * W;
+    racePath.forEach((p, i) => {
+        const k = key(...p);
+        if (cells.has(k)) cells.get(k).push(i);
+        else cells.set(k, [i]);
+    });
+    for (let i = 0; i < n; i++) {
+        const near = [], k = key(...racePath[i]);
+        for (const o of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) for (const j of cells.get(k + o) || []) if (j >= i + 40) near.push(j);
+        for (const j of near.sort((a, b) => a - b)) {
             const a = racePath[i], c = racePath[j];
             if (Math.abs(a[0] - c[0]) > 1.2 || Math.abs(a[1] - c[1]) > 1.2 || n - (j - i) < 40) continue;
             const b = racePath[(i + 1) % n], d = racePath[(j + 1) % n];
             if (segmentsIntersect(...a, ...b, ...c, ...d)) out.push([i, j, Math.abs(pathT[i][0] * pathT[j][1] - pathT[i][1] * pathT[j][0]), Math.abs(pathT[i][0] * pathT[j][0] + pathT[i][1] * pathT[j][1])]);
         }
+    }
     return out;
 }
 
 // Long-distance shape of the road: hills, then room made for whatever
 // passes over, under or across it
 function planRoad() {
-    const n = racePath.length, keys = currentLevel.hills, m = keys.length;
+    const n = racePath.length, own = currentLevel.custom && heightCurve(pointFracs(currentLevel.pts), currentLevel.pts.map((p) => p[2]));
+    const keys = currentLevel.hills || [[0, 0]], m = keys.length;
     const nat = racePath.map((p) => naturalElev(p[0], p[1])), mean = nat.reduce((a, b) => a + b, 0) / n;
     let E = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -353,8 +366,9 @@ function planRoad() {
         let k = m - 1;
         while (k > 0 && keys[k][0] > t) k--;
         const a = keys[k], b = keys[(k + 1) % m], t1 = b[0] <= a[0] ? b[0] + 1 : b[0];
-        E[i] = Math.max(WATER_LEVEL + 1.3, lerp(a[1], b[1], smooth(a[0], t1, t)) + (nat[i] - mean) * 0.3);
+        E[i] = Math.max(WATER_LEVEL + 1.3, (own ? own(t) : lerp(a[1], b[1], smooth(a[0], t1, t))) + (nat[i] - mean) * 0.3);
     }
+    baseElev = E;
     E = smoothLoop(E, 16);
     // Alpine-style crests: long waves you can fly off at full speed
     const crest = currentLevel.look.crest || 0;
@@ -371,33 +385,43 @@ function planRoad() {
     rail = null;
     const level = (c, e, flat, ease) => {
         for (let o = -Math.ceil((flat + ease) / pathStep); o <= (flat + ease) / pathStep; o++) {
-            const i = (c + o + n * 2) % n;
+            const i = (((c + o) % n) + n) % n;
             E[i] = lerp(e, E[i], smooth(flat, flat + ease, Math.abs(o) * pathStep));
         }
     };
     const bridge = (c, half, low) => bridges.push({ c, half, low, a: (c - Math.round(half / pathStep) + n) % n, b: (c + Math.round(half / pathStep)) % n });
-    for (const [lo, up, sn, cs] of findCrossings()) {
-        const need = Math.max(0, BRIDGE_H - (E[up] - E[lo])), low = Math.max(WATER_LEVEL + 1.5, E[lo] - need * 0.45), half = (wallDist * (1 + cs) + 4.5) / sn;
+    for (let [lo, up, sn, cs] of findCrossings()) {
+        if (isFlipped(lo)) [lo, up] = [up, lo];
+        const need = Math.max(0, BRIDGE_H - (E[up] - E[lo])), low = Math.max(WATER_LEVEL + 1.5, E[lo] - need * 0.45), half = Math.min(trackLen * 0.2, (wallDist * (1 + cs) + 4.5) / Math.max(0.3, sn));
         level(lo, low, wallDist + 3, 44);
         level(up, Math.max(E[up], low + BRIDGE_H), half + 5, 50);
         bridge(up, half, low);
     }
     if (currentLevel.rail) {
-        const { x, jump } = currentLevel.rail, cr = [];
+        const { x, jump, jumpY } = currentLevel.rail, cr = [];
         for (let i = 0; i < n; i++) if ((racePath[i][0] - x) * (racePath[(i + 1) % n][0] - x) <= 0 && racePath[i][0] !== x) cr.push(i);
-        const j = cr[jump], e = Math.max(WATER_LEVEL + 1.5 + RAIL_CUT, E[j]);
+        // home-made tracks say where they jump it, or that they don't at all
+        const j = jump !== undefined ? cr[jump] : jumpY === null || !cr.length ? -1 : cr.reduce((a, b) => (Math.abs(racePath[b][1] - jumpY) < Math.abs(racePath[a][1] - jumpY) ? b : a));
+        const e = Math.max(WATER_LEVEL + 1.5 + RAIL_CUT, j >= 0 ? E[j] : cr.length ? Math.min(...cr.map((c) => E[c])) - 4 : naturalElev(x, 100));
         rail = { x, z: e - RAIL_CUT, jump: j, crossings: cr, y0: 11, y1: MAP_SIZE - 11 };
-        level(j, e, 24, 40);
-        ramps.push((j * pathStep - 6.8 + trackLen) % trackLen);
+        if (j >= 0) {
+            level(j, e, 24, 40);
+            ramps.push((j * pathStep - 6.8 + trackLen) % trackLen);
+        }
         for (const c of cr) {
             if (c === j) continue;
-            const sn = Math.abs(pathT[c][0]), cs = Math.abs(pathT[c][1]), half = (6.8 + wallDist * cs) / sn;
+            const sn = Math.abs(pathT[c][0]), cs = Math.abs(pathT[c][1]), half = Math.min(trackLen * 0.2, (6.8 + wallDist * cs) / Math.max(0.3, sn));
             level(c, Math.max(E[c], rail.z + BRIDGE_H), half + 5, 50);
             bridge(c, half, rail.z);
         }
     }
     if (currentLevel.ramp) {
         const i = Math.round(currentLevel.ramp * n);
+        level(i, E[i], 20, 36);
+        ramps.push(i * pathStep);
+    }
+    for (const [x, y] of currentLevel.jumps || []) {
+        const i = nearestRacePathIdxTo(x, y);
         level(i, E[i], 20, 36);
         ramps.push(i * pathStep);
     }
@@ -614,16 +638,4 @@ function generateWorld(seed) {
     buildSDF();
     buildHeights();
     placeCheckpoints(12);
-}
-
-// Centreline only, for the track-select thumbnails
-function layoutOf(level) {
-    const saved = currentLevel;
-    currentLevel = level;
-    halfW = level.trackWidth + 0.5;
-    noise = createNoise(level.seed);
-    buildPath();
-    const pts = racePath.map((p) => [...p]);
-    currentLevel = saved;
-    return { pts, len: trackLen };
 }

@@ -21,24 +21,29 @@
     <dl><dt>Best</dt><dd id="hBest">-</dd><dt>Record</dt><dd id="hRec">-</dd></dl>
   </div>
   <div class="bl"><b id="hSpd">0</b><span>km/h</span><i><i id="hBar"></i></i></div>
+  <div id="arms" hidden><p id="hArm"></p><ol id="hArms"></ol><div class="ar"><span>Armour</span><i><i id="hArmour"></i></i></div></div>
   <canvas id="map" width="360" height="360"></canvas>
 </div>
 <div id="mid"></div>
 <div id="menu"></div>
 <div id="touch" hidden>
   <div class="steer"><button data-t="left" aria-label="Steer left">◀</button><button data-t="right" aria-label="Steer right">▶</button></div>
+  <div class="arm"><button data-t="weap">Swap</button><button data-t="fire">Fire</button></div>
   <button class="pz" data-t="pause" aria-label="Pause">II</button>
   <div class="ped"><button data-t="hand">Slide</button><button data-t="brake">Brake</button><button data-t="gas">Gas</button></div>
 </div>
+<div id="editor" hidden></div>
 <div id="toast" role="status"></div>
 <div id="nogl" hidden><p>Super Skidders needs WebGL 2, which this browser has switched off or doesn't support.</p><p><a href="classic.html">Play the classic version instead</a></p></div>
 <script src="lib/three.bundle.js"></script>
 <script src="js/core.js"></script>
 <script src="js/track.js"></script>
+<script src="js/tracks.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/input.js"></script>
 <script src="js/physics.js"></script>
+<script src="js/weapons.js"></script>
 <script src="js/flow.js"></script>
 <script src="js/gfx-tex.js"></script>
 <script src="js/gfx-core.js"></script>
@@ -48,7 +53,9 @@
 <script src="js/gfx-trackside.js"></script>
 <script src="js/gfx-bridges.js"></script>
 <script src="js/gfx-fx.js"></script>
+<script src="js/gfx-weapons.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/editor.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

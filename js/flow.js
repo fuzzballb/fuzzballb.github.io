@@ -70,6 +70,7 @@ function finalizeRace() {
         }
     }
     race.finished = true;
+    race.finishedAt = performance.now();
 
     // Championship points by finishing order
     const sorted = [...race.results].sort((a, b) => {
@@ -115,6 +116,7 @@ function resetRace() {
     wrongWay.show = false;
     playerPathIdx = startLineIdx;
     resetTrain();
+    resetWeapons();
     clearFx();
     startCountdown();
 }
@@ -262,10 +264,10 @@ function updateCheckpoints() {
                 if (lapTime < race.bestTime)
                     race.bestTime = lapTime;
                 // Track record (persisted per level)
-                const recKey = "rec3_" + currentLevel.seed;
-                const rec = parseFloat(loadPref(recKey, "Infinity"));
-                if (lapTime < rec) {
-                    savePref(recKey, lapTime);
+                const rec = recordOf(currentLevel);
+                // test drives of an unfinished track don't count
+                if (lapTime < rec && raceMode !== "test") {
+                    savePref(recKey(currentLevel), lapTime);
                     race.newRecord = true;
                 }
                 race.lap++;
@@ -307,6 +309,8 @@ function queueLoad(label, fn) {
 function resultsContinue() {
     if (raceMode === "champ") {
         gameState = STATE.STANDINGS;
+    } else if (raceMode === "test") {
+        openEditor();
     } else {
         // Back to track select; the raced world (skid marks and
         // all) stays as the backdrop with a fresh demo grid
@@ -359,7 +363,7 @@ function resumePause() {
 }
 
 function menuKey(k) {
-    const count = 6;
+    const count = 8;
     if (k === "ArrowUp" || k === "w" || k === "W") {
         ui.menuIdx = (ui.menuIdx + count - 1) % count;
         sfxMenuMove();
@@ -378,8 +382,12 @@ function menuKey(k) {
             raceMode = "random";
             gameState = STATE.CARSEL;
         } else if (ui.menuIdx === 3) {
-            gameState = STATE.HOWTO;
+            openEditor();
         } else if (ui.menuIdx === 4) {
+            toggleWeapons();
+        } else if (ui.menuIdx === 5) {
+            gameState = STATE.HOWTO;
+        } else if (ui.menuIdx === 6) {
             cycleQuality();
         } else {
             toggleSound();
@@ -420,7 +428,7 @@ function carSelKey(k) {
 }
 
 function trackSelKey(k) {
-    const n = LEVELS.length;
+    const n = allTracks().length;
     const cols = 3;
     if (k === "ArrowLeft" || k === "a" || k === "A") {
         ui.trackSelIdx = (ui.trackSelIdx + n - 1) % n;
@@ -429,14 +437,20 @@ function trackSelKey(k) {
         ui.trackSelIdx = (ui.trackSelIdx + 1) % n;
         sfxMenuMove();
     } else if (k === "ArrowUp" || k === "w" || k === "W") {
-        ui.trackSelIdx = (ui.trackSelIdx + n - cols) % n;
+        ui.trackSelIdx = ui.trackSelIdx >= cols ? ui.trackSelIdx - cols : ui.trackSelIdx + cols * Math.floor((n - 1 - ui.trackSelIdx) / cols);
         sfxMenuMove();
     } else if (k === "ArrowDown" || k === "s" || k === "S") {
-        ui.trackSelIdx = (ui.trackSelIdx + cols) % n;
+        ui.trackSelIdx = ui.trackSelIdx + cols < n ? ui.trackSelIdx + cols : ui.trackSelIdx % cols;
         sfxMenuMove();
     } else if (k === "Enter" || k === " ") {
         sfxMenuSelect();
-        startLevel(ui.trackSelIdx, "quick");
+        const l = allTracks()[ui.trackSelIdx];
+        // a home-made track with problems goes back to the drawing board
+        if (trackInfo(l).ok) startLevel(l, "quick");
+        else editTrack(l);
+    } else if ((k === "e" || k === "E") && allTracks()[ui.trackSelIdx].custom) {
+        sfxMenuSelect();
+        editTrack(allTracks()[ui.trackSelIdx]);
     } else if (k === "Escape") {
         sfxMenuMove();
         gameState = STATE.CARSEL;
@@ -461,12 +475,15 @@ function ordinal(n) {
 }
 
 // Records start fresh whenever the layouts change
-const recordOf = (lvl) => parseFloat(loadPref("rec3_" + lvl.seed, "Infinity"));
+const recordOf = (lvl) => parseFloat(loadPref(recKey(lvl), "Infinity"));
 
-function startLevel(levelIdx, mode) {
+const editTrack = (l) => guarded(() => openEditor(cleanTrack(l.data), true));
+
+// Takes a level, or the number of a built-in one
+function startLevel(which, mode) {
     if (mode) raceMode = mode;
-    currentLevel = LEVELS[levelIdx];
-    ui.trackSelIdx = levelIdx;
+    currentLevel = typeof which === "number" ? LEVELS[which] : which;
+    ui.trackSelIdx = Math.max(0, trackIndex());
     gameState = STATE.LOADING;
     silenceEngines();
     loadQueue.length = 0;

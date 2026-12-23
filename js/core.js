@@ -30,6 +30,7 @@ const STATE = {
     PAUSED: 7,
     STANDINGS: 8,
     CHAMPION: 9,
+    EDIT: 10,
 };
 let gameState = STATE.LOADING;
 let raceMode = "quick"; // 'quick' | 'champ' | 'random' (random picks a track at car-select confirm)

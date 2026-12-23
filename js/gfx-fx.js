@@ -97,6 +97,8 @@ function updateFx(dt) {
         C[o + 1] = p.c[1];
         C[o + 2] = p.c[2];
         C[o + 3] = p.spark ? 1 - t : p.a * Math.min(1, t * 9) * Math.pow(1 - t, 1.6);
+        // smoke from damage never blinds the driver
+        if (p.clear) C[o + 3] *= smooth(1.8, 7.5, Math.sqrt(p.d));
         D[o] = p.rot;
         D[o + 1] = p.spark ? 1 : 0;
         D[o + 2] = p.vx;

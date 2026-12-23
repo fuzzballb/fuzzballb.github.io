@@ -167,6 +167,32 @@ function sfxThud(intensity) {
     }
 }
 
+function sfxNoise(vol, dur, from, to, type = "lowpass", q = 0.8) {
+    if (!audio.ctx || !audio.noiseBuffer || vol < 0.02) return;
+    const t = audio.ctx.currentTime;
+    const src = audio.ctx.createBufferSource();
+    src.buffer = audio.noiseBuffer;
+    src.loop = true;
+    const f = audio.ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    const g = audio.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(audio.sfxGain);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+}
+const sfxLaunch = (vol) => sfxNoise(0.55 * vol, 0.55, 2600, 500, "bandpass");
+function sfxExplosion(vol) {
+    sfxNoise(1.1 * vol, 1.1, 2200, 90);
+    if (vol > 0.05) sfxThud(Math.min(1, vol * 1.2));
+}
+
 function sfxFanfare(win) {
     if (win) {
         const notes = [523, 659, 784, 1047, 784, 1047];

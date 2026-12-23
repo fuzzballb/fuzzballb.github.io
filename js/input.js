@@ -151,6 +151,7 @@ const _tuneAudio = {
 };
 
 window.addEventListener("keydown", (e) => {
+    if (gameState === STATE.EDIT) return editorKey(e);
     keys.add(keyName(e.key));
     // Prevent page scroll
     if (
@@ -164,7 +165,9 @@ window.addEventListener("keydown", (e) => {
     )
         e.preventDefault();
 
-    const k = e.key;
+    // by position: left shift fires, and number keys still work while it's held
+    const num = /^Digit(\d)$/.exec(e.code);
+    const k = e.code === "ShiftLeft" ? "ShiftLeft" : num ? num[1] : e.key;
     if (e.repeat && !k.startsWith("Arrow")) return;
     if (k === "m" || k === "M") {
         toggleSound();
@@ -224,6 +227,8 @@ function uiKey(k) {
 
 function raceKey(k) {
     if (race.finished) {
+        // still firing as the flag falls shouldn't skip the results
+        if (car.ammo && performance.now() - race.finishedAt < 1200) return;
         if (k === "Enter" || k === " ") {
             sfxMenuSelect();
             resultsContinue();
@@ -231,7 +236,7 @@ function raceKey(k) {
         }
         if ((k === "r" || k === "R") && raceMode !== "champ") {
             sfxMenuSelect();
-            startLevel(LEVELS.indexOf(currentLevel));
+            startLevel(currentLevel);
             return;
         }
     }
@@ -241,9 +246,13 @@ function raceKey(k) {
         return;
     }
     if ((k === "r" || k === "R") && !race.finished) {
-        startLevel(LEVELS.indexOf(currentLevel));
+        startLevel(currentLevel);
         return;
     }
+    if (k === "ShiftLeft" || k === "f" || k === "F" || k === "Enter") fireWeapon(car);
+    if (k === "e" || k === "E") cycleWeapon(1);
+    if (k === "q" || k === "Q") cycleWeapon(-1);
+    if (k >= "1" && k <= String(WEAPONS.length)) cycleWeapon(0, k - 1);
     if (k === "z" || k === "Z") debug.showFPS = !debug.showFPS;
     if (k === "x" || k === "X") debug.showTuning = !debug.showTuning;
     if (k === "c" || k === "C") debug.showCheckpoints = !debug.showCheckpoints;
@@ -294,7 +303,8 @@ function pauseKey(k) {
         sfxMenuSelect();
         if (ui.pauseIdx === 0) resumePause();
         else if (ui.pauseIdx === 1)
-            startLevel(LEVELS.indexOf(currentLevel));
+            startLevel(currentLevel);
+        else if (raceMode === "test") openEditor();
         else enterTitle();
     }
 }
@@ -460,5 +470,7 @@ function handleMenuGamepad() {
     if (padEdge("start", btn(9))) synth.push(inRace ? "Escape" : "Enter");
     if (padEdge("b", btn(1))) synth.push("Escape");
     if (padEdge("y", btn(3)) && gameState === STATE.RACING) cycleCamera();
+    if (padEdge("x", btn(2)) && inRace) fireWeapon(car);
+    if (padEdge("lb", btn(4)) && inRace) cycleWeapon(1);
     for (const k of synth) uiKey(k);
 }

@@ -143,6 +143,7 @@ function buildRailway(G, add, m) {
     G.add(sl);
     add(THREE.mergeGeometries([1, -1].map((s) => new THREE.BoxGeometry(0.07, 0.15, L + 16).translate(X + s * 0.55, y + 0.29, mid))), m.rail);
     // concrete sides where the road jumps across
+    if (rail.jump >= 0) {
     const j = rail.jump, py = racePath[j][1], ry = pathElev[j] * HS, sn = Math.abs(pathT[j][0]) || 1, len = (wallDist * 2) / sn, side = [], edge = [];
     for (const s of [1, -1]) {
         side.push(new THREE.BoxGeometry(1.75, ry - y + 1, len).translate(X + s * 3.2, (ry + y - 1) / 2 + 0.02, py));
@@ -152,6 +153,7 @@ function buildRailway(G, add, m) {
     }
     add(THREE.mergeGeometries(side), m.wall);
     add(THREE.mergeGeometries(edge), m.hazard, false);
+    }
     // tunnel mouths
     for (const [z, s] of [[rail.y0, -1], [rail.y1, 1]]) {
         const f = new THREE.Shape();
