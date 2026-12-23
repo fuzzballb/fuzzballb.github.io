@@ -165,9 +165,9 @@ window.addEventListener("keydown", (e) => {
     )
         e.preventDefault();
 
-    // by position: left shift fires, and number keys still work while it's held
+    // by position: either shift fires, and number keys still work while it's held
     const num = /^Digit(\d)$/.exec(e.code);
-    const k = e.code === "ShiftLeft" ? "ShiftLeft" : num ? num[1] : e.key;
+    const k = e.key === "Shift" || e.code.startsWith("Shift") ? "Shift" : num ? num[1] : e.key;
     if (e.repeat && !k.startsWith("Arrow")) return;
     if (k === "m" || k === "M") {
         toggleSound();
@@ -249,7 +249,7 @@ function raceKey(k) {
         startLevel(currentLevel);
         return;
     }
-    if (k === "ShiftLeft" || k === "f" || k === "F" || k === "Enter") fireWeapon(car);
+    if (k === "Shift" || k === "f" || k === "F" || k === "Enter") fireWeapon(car);
     if (k === "e" || k === "E") cycleWeapon(1);
     if (k === "q" || k === "Q") cycleWeapon(-1);
     if (k >= "1" && k <= String(WEAPONS.length)) cycleWeapon(0, k - 1);
