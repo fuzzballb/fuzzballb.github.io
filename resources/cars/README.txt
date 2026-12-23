@@ -25,19 +25,17 @@ THE MODEL (car.obj + car.mtl)
 * Size doesn't matter: the model is automatically centered, dropped to
   the ground and scaled to standard car length. Use "scale:" in car.txt
   to make it a bit bigger or smaller.
-* KEEP IT LOW-POLY. Hard limit: 500 triangles (the car is rejected
-  above that). The built-in cars are ~35 faces — aim for under 100 to
-  match the game's chunky look and keep it fast.
+* Detail is welcome. Hard limit: 20,000 triangles (the car is rejected
+  above that). 2,000 to 10,000 looks good and loads quickly.
 * Colors come from materials: assign a material per area and set its
-  base/diffuse color. Only the color is used — no textures, no
-  transparency, no shininess. The game shades each face with its own
-  lighting. Faces with no material come out gray.
+  base/diffuse color. The game renders them as car paint with real
+  reflections. Image textures are not used. Faces with no material come
+  out gray.
 
 BLENDER EXPORT
   1. Model the car facing -Y in Blender (so the default export faces -Z).
-  2. To stay low-poly: enable the Statistics overlay (viewport overlays
-     menu) to watch the triangle count, and use the Decimate modifier to
-     reduce a too-dense mesh.
+  2. Turn on the Statistics overlay (viewport overlays menu) to watch the
+     triangle count, and use the Decimate modifier if it is over the limit.
   3. File > Export > Wavefront (.obj) with the default axes
      (Forward = -Z, Up = Y) and check:
         [x] Triangulate Faces   (optional, the game also accepts quads)
@@ -45,7 +43,7 @@ BLENDER EXPORT
   4. Rename the exported files to car.obj and car.mtl.
 
 BLOCKBENCH (easier alternative)
-  Blockbench is a free low-poly editor that fits this art style well:
+  Blockbench is a free editor for simple, blocky models:
   https://www.blockbench.net — build with cubes, paint with flat colors,
   then File > Export > Export OBJ Model. Rename to car.obj / car.mtl.
 

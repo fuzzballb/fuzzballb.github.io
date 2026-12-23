@@ -1,0 +1,468 @@
+"use strict";
+// ── Cars: player handling, AI drivers, contacts ────────────────────────
+const car = {
+    col: 0, row: 0, prevCol: 0, prevRow: 0, angle: 0, speed: 0,
+    vx: 0, vy: 0, maxSpeed: 25, accel: 18, brake: 30, friction: 8,
+    turnSpeed: 2.5, grip: 9, slip: 0,
+    airHeight: 0, vertVel: 0, gravity: 30, jumpBaseH: 0, airborne: false,
+    // visual state
+    steer: 0, throttle: 0, braking: 0, handbrake: false, wheelRot: 0,
+};
+const aiCars = [];
+
+function applyCarStats(typeIdx) {
+    const t = CAR_TYPES[typeIdx];
+    Object.assign(car, t.stats);
+    PLAYER_COLORS = t.colors;
+}
+let PLAYER_COLORS = CAR_TYPES[0].colors;
+
+function placeOnGrid(obj, slot) {
+    obj.col = obj.prevCol = slot.col;
+    obj.row = obj.prevRow = slot.row;
+    obj.angle = slot.angle;
+    obj.speed = obj.vx = obj.vy = obj.slip = 0;
+    obj.airHeight = obj.vertVel = obj.jumpBaseH = 0;
+    obj.airborne = false;
+    obj.steer = obj.throttle = obj.braking = 0;
+    obj.groundVel = 0;
+    obj.prevH = obj.fh = undefined;
+    obj.fv = 0;
+    obj.wheelRot = 0;
+    obj.skidL = obj.skidR = null;
+}
+
+function initCar() {
+    placeOnGrid(car, getStartFormation()[3]);
+    applyCarStats(ui.carSelIdx);
+}
+
+// Height over the ground right now; tiny hops don't count as flying
+function airClearance(o) {
+    if (!o.airborne) return 0;
+    return o.jumpBaseH + o.airHeight - getTerrainHeight(o.col, o.row);
+}
+
+function updateCar(dt) {
+    car.prevCol = car.col;
+    car.prevRow = car.row;
+    pollGamepad();
+    const flying = airClearance(car) > 0.25;
+    const onTrack = onTarmac(car.col, car.row);
+
+    // ── steering
+    let steer = 0, digital = false;
+    if (keys.has("ArrowLeft") || keys.has("a")) { steer -= 1; digital = true; }
+    if (keys.has("ArrowRight") || keys.has("d")) { steer += 1; digital = true; }
+    if (touch.active) { steer = touch.steer; digital = true; }
+    if (gamepadState.connected && Math.abs(gamepadState.steer) > 0) {
+        steer = gamepadState.steer;
+        digital = false;
+    }
+    // keys ramp in over a few frames, so taps give fine corrections
+    car.steer += (steer - car.steer) * Math.min(1, dt * (digital ? 13 : 24));
+    const sf = Math.min(1, Math.abs(car.speed) / car.maxSpeed);
+    const turnMul = 0.4 + 0.7 * smooth(0, 1, sf);
+    const roll = Math.min(1, Math.abs(car.speed) / 3) * Math.sign(car.speed || 1);
+    car.handbrake = keys.has(" ") || gamepadState.handbrake || touch.hand;
+    const hb = car.handbrake && !flying && car.speed > 4;
+    car.angle += car.steer * car.turnSpeed * turnMul * dt * roll * (flying ? 0.2 : 1) * (hb ? 1.25 : 1);
+
+    // ── throttle and brakes
+    let gas = keys.has("ArrowUp") || keys.has("w") || touch.gas ? 1 : 0;
+    let brk = keys.has("ArrowDown") || keys.has("s") || touch.brake ? 1 : 0;
+    if (gamepadState.connected) {
+        if (gamepadState.accel > 0.05) gas = Math.max(gas, gamepadState.accel);
+        if (gamepadState.brake > 0.05) brk = Math.max(brk, gamepadState.brake);
+    }
+    car.throttle = gas;
+    car.braking = brk > 0 && car.speed > 0.5 ? brk : 0;
+    if (!flying) {
+        if (brk > 0) car.speed -= car.brake * brk * dt * (car.speed > 0 ? 1 : 0.45);
+        else if (gas > 0) {
+            // engine runs out of breath near the top end
+            const head = 1.15 * (1 - Math.pow(sf, 6));
+            car.speed += car.accel * gas * head * dt * (car.speed < 0 ? 1.8 : 1);
+        } else car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), car.friction * dt);
+        if (hb) car.speed -= car.speed * 0.55 * dt;
+    }
+    const top = onTrack || flying ? car.maxSpeed : car.maxSpeed * 0.5;
+    if (car.speed > top) car.speed += (top - car.speed) * Math.min(1, _tuneBounce.offDrag * dt);
+    car.speed = Math.max(-car.maxSpeed * 0.3, car.speed);
+
+    // ── hills
+    if (!flying) {
+        const h0 = getTerrainHeight(car.col, car.row);
+        const h1 = getTerrainHeight(car.col + Math.cos(car.angle) * 0.6, car.row + Math.sin(car.angle) * 0.6);
+        car.speed -= clamp(h1 - h0, -0.4, 0.4) * 16 * dt;
+    }
+    slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? 0.24 : 1), flying, onTrack);
+    if (car.slip > 3 && !flying) car.speed *= 1 - Math.min(0.5, car.slip * 0.02) * dt * (hb ? 1.5 : 3);
+
+    hitBarrier(car, dt, true);
+    updateVertical(car, dt, car.gravity, true);
+    tyreEffects(car, dt, onTrack, hb);
+    updateCheckpoints();
+}
+
+// The heading sets the wanted velocity; the real one catches up at the
+// grip rate. The gap between the two is the slide.
+function slide(o, dt, grip, flying, onTrack) {
+    if (flying) grip *= 0.12;
+    else if (!onTrack) grip *= 0.55;
+    const hx = Math.cos(o.angle), hy = Math.sin(o.angle);
+    const k = 1 - Math.exp(-grip * dt);
+    o.vx += (hx * o.speed - o.vx) * k;
+    o.vy += (hy * o.speed - o.vy) * k;
+    o.slipSigned = o.vy * hx - o.vx * hy;
+    o.slip = Math.abs(o.slipSigned);
+    o.col = clamp(o.col + o.vx * dt, 1, MAP_SIZE - 1);
+    o.row = clamp(o.row + o.vy * dt, 1, MAP_SIZE - 1);
+}
+
+// Crash barriers: glance off and keep going instead of bouncing back
+function hitBarrier(o, dt, isPlayer) {
+    const lim = wallDist - 0.85;
+    const d = roadDist(o.col, o.row);
+    o.scrape = Math.max(0, (o.scrape || 0) - dt * 5);
+    if (d <= lim) return;
+    const e = 0.35;
+    let nx = roadDist(o.col + e, o.row) - roadDist(o.col - e, o.row);
+    let ny = roadDist(o.col, o.row + e) - roadDist(o.col, o.row - e);
+    const l = Math.hypot(nx, ny) || 1;
+    nx /= l;
+    ny /= l;
+    o.col -= nx * (d - lim);
+    o.row -= ny * (d - lim);
+    const vn = o.vx * nx + o.vy * ny;
+    if (vn <= 0) return;
+    const v0 = Math.hypot(o.vx, o.vy);
+    o.vx -= nx * vn * 1.28;
+    o.vy -= ny * vn * 1.28;
+    const keep = Math.max(0.35, 1 - (vn / (v0 + 0.01)) * 0.75);
+    o.speed *= 1 - (1 - keep) * Math.min(1, vn / 5) - 0.35 * dt;
+    // the barrier straightens the car along itself
+    const along = Math.atan2(o.vy, o.vx);
+    const da = angDiff(along - o.angle);
+    if (Math.abs(da) < 1.4) o.angle += da * Math.min(0.5, 0.06 + vn * 0.03);
+    o.scrape = 1;
+    const force = Math.min(1, vn / 14);
+    const cx = o.col + nx * 0.7, cy = o.row + ny * 0.7;
+    const h = getTerrainHeight(o.col, o.row);
+    if (vn > 1.2) spawnSparks(cx, cy, h + 1.2, Math.round(2 + force * 14), o.vx, o.vy);
+    if (isPlayer && vn > 2.5) {
+        const now = performance.now();
+        if (!o.thudAt || now - o.thudAt > 250) {
+            o.thudAt = now;
+            sfxThud(0.25 + force * 0.75);
+            triggerRumble(force * 0.6, force * 0.8, 200);
+            shake(force);
+        }
+    }
+}
+
+// Leave the ground when it drops away faster than gravity can follow
+function updateVertical(o, dt, g, isPlayer) {
+    const h = getTerrainHeight(o.col, o.row);
+    if (!o.airborne) {
+        const gv = o.prevH === undefined ? 0 : clamp((h - o.prevH) / dt, -40, 14);
+        const was = o.groundVel || 0;
+        const ramp = rampAt(o.col, o.row);
+        const sf = o.speed / o.maxSpeed;
+        const fwd = o.speed > 0 && isGoingForward(o);
+        if (ramp && sf > 0.25 && fwd) launch(o, h, Math.min(ramp * (0.5 + Math.min(sf, 1.1)), 15));
+        else {
+            // a phantom car flies ballistically; once it is clearly above
+            // the road, the real one has left the ground too
+            o.fv = (o.fv || 0) - g * dt;
+            o.fh = (o.fh ?? h) + o.fv * dt;
+            if (o.fh <= h) {
+                o.fh = h;
+                o.fv = lerp(was, gv, 0.35);
+            } else if (o.fh > h + 0.14) launch(o, o.fh, clamp(o.fv, -4, 11));
+            o.groundVel = lerp(was, gv, 0.35);
+        }
+        o.prevH = h;
+        if (!o.airborne) return;
+    }
+    o.vertVel -= g * dt;
+    o.airHeight += o.vertVel * dt;
+    if (o.jumpBaseH + o.airHeight <= h) {
+        const impact = -o.vertVel;
+        if (impact > 6) {
+            spawnDust(o.col, o.row, h, Math.min(14, impact), [150, 145, 138]);
+            o.squash = Math.min(1, impact / 16);
+            if (isPlayer) {
+                sfxThud(Math.min(1, impact / 18) * 0.6);
+                shake(Math.min(0.6, impact / 26));
+            }
+        }
+        o.airborne = false;
+        o.airHeight = o.vertVel = o.jumpBaseH = 0;
+        o.prevH = o.fh = h;
+        o.groundVel = o.fv = 0;
+    }
+}
+function launch(o, h, v) {
+    o.vertVel = v;
+    o.airHeight = 0.01;
+    o.jumpBaseH = h;
+    o.airborne = true;
+}
+function isGoingForward(o) {
+    const i = Math.floor(roadInfo(o.col, o.row).s / pathStep) % racePath.length;
+    return pathT[i][0] * o.vx + pathT[i][1] * o.vy > 0;
+}
+
+// Rubber on the road, smoke in the air
+function tyreEffects(o, dt, onTrack, hb) {
+    const flying = airClearance(o) > 0.1;
+    const launchSpin = o.throttle > 0.6 && o.speed > 0.5 && o.speed < 6;
+    const lock = o.braking > 0.6 && o.speed > 9;
+    const level = flying ? 0 : Math.max(smooth(2.2, 6, o.slip), hb && o.speed > 5 ? 0.8 : 0, launchSpin ? 0.55 : 0, lock ? 0.4 : 0);
+    o.skid = level;
+    if (level < 0.05 || !onTrack) {
+        o.skidL = o.skidR = null;
+    } else {
+        const c = Math.cos(o.angle), s = Math.sin(o.angle);
+        const f = -0.92, w = 0.56;
+        const L = [o.col + c * f + s * w, o.row + s * f - c * w], R = [o.col + c * f - s * w, o.row + s * f + c * w];
+        if (o.skidL && Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) < 2) {
+            if (Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) > 0.12) {
+                addSkid(o.skidL, L, level);
+                addSkid(o.skidR, R, level);
+                o.skidL = L;
+                o.skidR = R;
+            }
+        } else {
+            o.skidL = L;
+            o.skidR = R;
+        }
+        if (level > 0.25 && Math.random() < dt * 46 * level) spawnSmoke(Math.random() < 0.5 ? L : R, getTerrainHeight(o.col, o.row), level, o.vx, o.vy);
+    }
+    if (!onTrack && !flying && Math.abs(o.speed) > 5 && Math.random() < dt * 34)
+        spawnDust(o.col - Math.cos(o.angle), o.row - Math.sin(o.angle), getTerrainHeight(o.col, o.row), 1, currentLevel.look.dust);
+}
+
+// ── AI ─────────────────────────────────────────────────────────────────
+function initAICars(demo = false) {
+    aiCars.length = 0;
+    const slots = getStartFormation();
+    const playerTop = CAR_TYPES[ui.carSelIdx].colors.top;
+    let roster = AI_POOL.filter((d) => demo || d.colors.top !== playerTop);
+    const rot = LEVELS.indexOf(currentLevel) % roster.length;
+    roster = roster.slice(rot).concat(roster.slice(0, rot));
+    const count = demo ? 4 : 3;
+    const pace = currentLevel.aiSpeed || 14;
+    for (let i = 0; i < count; i++) {
+        const drv = roster[i % roster.length];
+        const ai = {
+            ...drv,
+            maxSpeed: 22.1 + (pace - 13) * 0.6 + (2 - i) * 0.7, // front row is quickest
+            latGrip: 22.5 + (pace - 13) * 1.8 + (2 - i) * 1.1,
+            grip: 8.5, lap: 0, crossedStart: false, reachedFarSide: false,
+            wander: Math.random() * 100, lane: 0, pathIdx: slots[i].idx,
+        };
+        placeOnGrid(ai, slots[i]);
+        ai.lane = i % 2 ? -1.4 : 1.4;
+        aiCars.push(ai);
+    }
+}
+
+function updateAICars(dt) {
+    const n = racePath.length;
+    const racing = gameState === STATE.RACING;
+    for (const ai of aiCars) {
+        ai.prevCol = ai.col;
+        ai.prevRow = ai.row;
+        ai.pathIdx = nearestRacePathIdxNear(ai.col, ai.row, ai.pathIdx, 14);
+        const flying = airClearance(ai) > 0.25;
+
+        // ── pick a lane: own habit, plus getting around slower traffic
+        ai.wander += dt;
+        let want = Math.sin(ai.wander * 0.23) * 1.1;
+        const others = racing ? [car, ...aiCars] : aiCars;
+        const c = Math.cos(ai.angle), s = Math.sin(ai.angle);
+        let boxed = 1;
+        for (const o of others) {
+            if (o === ai) continue;
+            const dx = o.col - ai.col, dy = o.row - ai.row;
+            const fwd = dx * c + dy * s, lat = -dx * s + dy * c;
+            if (fwd > 0 && fwd < 8 && Math.abs(lat) < 2.1) {
+                want = ai.lane + (lat > 0 ? -2.6 : 2.6);
+                if (fwd < 3.4 && Math.abs(lat) < 1.1 && o.speed < ai.speed) boxed = 0.9;
+            }
+        }
+        ai.lane += (clamp(want, -3.2, 3.2) - ai.lane) * Math.min(1, dt * 1.8);
+
+        // ── steer at a point down the racing line
+        const look = Math.round((3.2 + ai.speed * 0.26) / pathStep);
+        const t = linePoint(ai.pathIdx + look, ai.lane);
+        const diff = angDiff(Math.atan2(t[1] - ai.row, t[0] - ai.col) - ai.angle);
+        const turn = clamp(diff * 5.5, -2.9, 2.9);
+        if (!flying) ai.angle += turn * dt * Math.min(1, ai.speed / 3);
+        ai.steer = lerp(ai.steer, clamp(turn / 2.2, -1, 1), Math.min(1, dt * 10));
+
+        // ── brake for what's coming
+        let v = ai.maxSpeed;
+        const g = Math.sqrt(ai.latGrip * (currentLevel.gripMul || 1));
+        for (let k = 0; k < 44; k += 4) {
+            const cap = lineSpeed[(ai.pathIdx + k) % n] * g;
+            v = Math.min(v, Math.sqrt(cap * cap + 2 * 17 * Math.max(0, k * pathStep - 1.5)));
+        }
+        // gentle rubber band keeps the pack together
+        if (racing && race.raceStarted) {
+            const gap = progressOf(ai.pathIdx, ai.lap) - progressOf(playerPathIdx, race.lap);
+            v *= 1 - clamp(gap * 0.22, -0.045, 0.06);
+        }
+        v *= boxed;
+        const dv = v - ai.speed;
+        ai.braking = dv < -1.5 ? 1 : 0;
+        ai.throttle = dv > 0 ? 1 : 0;
+        if (!flying) ai.speed += clamp(dv * 4, -24, ai.speed < 6 ? 15 : 11) * dt;
+        ai.speed = Math.max(0, ai.speed);
+
+        const onTrack = onTarmac(ai.col, ai.row);
+        slide(ai, dt, ai.grip, flying, onTrack);
+        hitBarrier(ai, dt, false);
+        updateVertical(ai, dt, 30, false);
+        tyreEffects(ai, dt, onTrack, false);
+
+        // stuck against something: put it back on the line
+        ai.stuck = ai.speed < 1.5 ? (ai.stuck || 0) + dt : 0;
+        if (ai.stuck > 3) {
+            const p = linePoint(ai.pathIdx + 4), i = (ai.pathIdx + 4) % n;
+            ai.col = p[0];
+            ai.row = p[1];
+            ai.angle = Math.atan2(pathT[i][1], pathT[i][0]);
+            ai.speed = 6;
+            ai.stuck = 0;
+        }
+
+        // ── laps
+        const rel = ai.pathIdx / n;
+        if (rel > 0.4 && rel < 0.7) ai.reachedFarSide = true;
+        if (checkpoints.length && !race.finished) {
+            const cp = checkpoints[0];
+            if (segmentsIntersect(ai.prevCol, ai.prevRow, ai.col, ai.row,
+                cp.col + cp.nx * cp.dPos, cp.row + cp.ny * cp.dPos,
+                cp.col - cp.nx * cp.dNeg, cp.row - cp.ny * cp.dNeg)) {
+                if (ai.crossedStart && ai.reachedFarSide) {
+                    ai.lap++;
+                    ai.reachedFarSide = false;
+                    if (racing && ai.lap >= race.totalLaps && !race.results.find((r) => r.name === ai.name)) {
+                        race.results.push({ name: ai.name, color: ai.colors.top, time: performance.now() - race.raceStartAbsolute });
+                        if (race.firstFinishTime === 0) race.firstFinishTime = performance.now();
+                        if (race.results.length >= 1 + aiCars.length) finalizeRace();
+                    }
+                }
+                ai.crossedStart = true;
+            }
+        }
+    }
+}
+
+// Two circles per car (nose and tail) make contacts follow the body shape
+function resolveCollisions() {
+    const all = gameState === STATE.RACING ? [car, ...aiCars] : aiCars;
+    const R = 0.74, OFF = 0.72;
+    for (let i = 0; i < all.length; i++)
+        for (let j = i + 1; j < all.length; j++) {
+            const a = all[i], b = all[j];
+            if (Math.abs(a.col - b.col) > 4 || Math.abs(a.row - b.row) > 4) continue;
+            if (Math.abs(airClearance(a) - airClearance(b)) > 2.4) continue;
+            for (const oa of [OFF, -OFF])
+                for (const ob of [OFF, -OFF]) {
+                    const ax = a.col + Math.cos(a.angle) * oa, ay = a.row + Math.sin(a.angle) * oa;
+                    const bx = b.col + Math.cos(b.angle) * ob, by = b.row + Math.sin(b.angle) * ob;
+                    const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+                    if (d >= R * 2 || d < 0.001) continue;
+                    const nx = dx / d, ny = dy / d, pen = R * 2 - d;
+                    a.col -= nx * pen * 0.5;
+                    a.row -= ny * pen * 0.5;
+                    b.col += nx * pen * 0.5;
+                    b.row += ny * pen * 0.5;
+                    const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+                    if (rel <= 0) continue;
+                    const imp = rel * 0.62;
+                    for (const [o, sgn, off] of [[a, -1, oa], [b, 1, ob]]) {
+                        o.vx += nx * imp * sgn;
+                        o.vy += ny * imp * sgn;
+                        const c = Math.cos(o.angle), s = Math.sin(o.angle);
+                        o.speed += (nx * c + ny * s) * imp * sgn * 0.8;
+                        // off-centre hits turn the car a little
+                        o.angle += clamp((c * ny - s * nx) * sgn * off * imp * 0.02, -0.12, 0.12);
+                    }
+                    if (rel > 3) {
+                        const h = getTerrainHeight(a.col, a.row) + 1;
+                        spawnSparks((ax + bx) / 2, (ay + by) / 2, h, Math.min(12, rel), a.vx, a.vy);
+                        if (a === car && gameState === STATE.RACING) {
+                            const now = performance.now();
+                            if (!car.thudAt || now - car.thudAt > 250) {
+                                car.thudAt = now;
+                                sfxThud(Math.min(1, rel / 16));
+                                triggerRumble(0.3, 0.45, 110);
+                                shake(Math.min(0.5, rel / 24));
+                            }
+                        }
+                    }
+                }
+        }
+}
+
+// ── Per-frame simulation ───────────────────────────────────────────────
+function simulate(dt) {
+    // small fixed-size steps: identical handling at 60, 144 or 30 fps
+    const n = Math.max(1, Math.ceil(dt * 120 - 0.01));
+    for (let i = 0; i < n; i++) step(dt / n);
+    updateEngineSound(dt);
+    if (gameState === STATE.RACING) updateRumble(dt);
+}
+function step(dt) {
+    if (gameState === STATE.RACING) {
+        updateCountdown();
+        if (race.firstFinishTime > 0 && !race.finished && performance.now() - race.firstFinishTime >= FINISH_WINDOW_MS) finalizeRace();
+        const done = race.results.some((r) => r.name === "Player");
+        if (isCountingDown()) {
+            pollGamepad();
+            car.throttle = keys.has("ArrowUp") || keys.has("w") || touch.gas ? 1 : gamepadState.accel;
+        } else {
+            if (done) coast(car, dt);
+            else updateCar(dt);
+            updateAICars(dt);
+            if (!race.finished) updatePlayerProgress(dt);
+        }
+    } else updateAICars(dt);
+    resolveCollisions();
+}
+// After the flag the player's car is driven round by itself
+function coast(o, dt) {
+    const n = racePath.length;
+    playerPathIdx = nearestRacePathIdxNear(o.col, o.row, playerPathIdx, 20);
+    const t = linePoint(playerPathIdx + 14 + Math.round(o.speed * 0.5));
+    const turn = clamp(angDiff(Math.atan2(t[1] - o.row, t[0] - o.col) - o.angle) * 4, -2.4, 2.4);
+    o.angle += turn * dt;
+    o.steer = lerp(o.steer, turn / 2.4, dt * 8);
+    o.speed += (9 - o.speed) * Math.min(1, dt * 0.9);
+    o.braking = o.speed > 11 ? 1 : 0;
+    o.throttle = 0;
+    slide(o, dt, 8, false, true);
+    hitBarrier(o, dt, false);
+    updateVertical(o, dt, 30, false);
+    o.skid = 0;
+    o.skidL = o.skidR = null;
+}
+
+// Which car the menus' TV camera follows
+function demoFocus() {
+    if (gameState === STATE.RACING || gameState === STATE.PAUSED) return car;
+    let best = null, bp = -Infinity;
+    for (const ai of aiCars) {
+        const p = progressOf(ai.pathIdx, ai.lap);
+        if (p > bp) {
+            bp = p;
+            best = ai;
+        }
+    }
+    return best;
+}
