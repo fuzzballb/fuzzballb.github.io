@@ -616,10 +616,11 @@ function placeCheckpoints(count) {
 }
 
 // Two-by-two grid behind the line, laid out along the road
-const GRID_SLOTS = [[-4.5, 1], [-6.5, -1], [-10, 1], [-12, -1]];
+const GRID_SLOTS = [[-4.5, 1], [-6.5, -1], [-10, 1], [-12, -1]], LONG_SLOTS = [[-4.5, 1], [-9, -1], [-13.5, 1], [-18, -1]];
+const gridSlots = () => (caravansOn ? LONG_SLOTS : GRID_SLOTS); // caravans need room
 function getStartFormation() {
     const n = racePath.length;
-    return GRID_SLOTS.map(([s, side]) => {
+    return gridSlots().map(([s, side]) => {
         const i = (Math.round(s / pathStep) + n) % n, o = side * halfW * 0.36;
         return {
             col: racePath[i][0] + pathN[i][0] * o, row: racePath[i][1] + pathN[i][1] * o,

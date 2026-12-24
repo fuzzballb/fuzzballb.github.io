@@ -166,7 +166,7 @@ function silenceTyres() {
     setTyres("theirs", 0);
 }
 function updateTyres(onTrack) {
-    setTyres("mine", onTrack && airClearance(car) < 0.1 && !(car.wreck > 0) ? car.skid || 0 : 0, clamp(Math.abs(car.speed) / 25, 0, 1));
+    setTyres("mine", onTrack && airClearance(car) < 0.1 && !(car.wreck > 0) ? Math.max(car.skid || 0, car.van ? 0.7 * car.van.skid : 0) : 0, clamp(Math.abs(car.speed) / 25, 0, 1));
     // the loudest rival nearby
     let best = null, bv = 0;
     for (const a of aiCars) {

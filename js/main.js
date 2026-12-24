@@ -6,7 +6,7 @@ function worldSteps() {
         ["Putting up the barriers", buildTrackside],
         ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
-        ["Warming the tyres", () => { flushSkids(true); buildWeapons(); if (weaponsOn) readyBlasts(); renderer.compile(scene, cam); }],
+        ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); if (weaponsOn) readyBlasts(); renderer.compile(scene, cam); }],
     ];
 }
 function cycleQuality() {
@@ -82,6 +82,7 @@ function renderWorld(dt) {
         if (m.obj.grace > 0 && !m.obj.stun && uTime.value % 0.16 < 0.06) m.model.root.visible = false;
         if (m.obj === car) m.model.body.visible = true;
     }
+    poseVans(dt || 1e-4);
     flushSkids();
     if (dt || cs.cut) updateCamera(dt || 0.016);
     updateWeaponsView();

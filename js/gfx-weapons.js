@@ -122,7 +122,7 @@ function buildWreck(mo) {
         }
         for (const [key, idx] of bins) {
             const n = new THREE.BufferGeometry();
-            for (const k of ["position", "normal", "uv"]) {
+            for (const k of ["position", "normal", "uv", "color"]) {
                 const a = g.attributes[k];
                 if (!a) continue;
                 const out = new Float32Array(idx.length * a.itemSize);
@@ -172,7 +172,7 @@ function buildWreck(mo) {
     return { hulk, pieces };
 }
 function blowUp(o) {
-    const h = altitude(o), view = raceModels.find((m) => m.obj === o), wreck = view && view.model.wreck;
+    const h = altitude(o), views = carViews().filter((m) => m.obj === o || m.obj === o.van);
     // fireball, then a column of black smoke
     for (let i = 0; i < 46; i++)
         emit({ x: o.col + rnd(1.6), y: h * HS + Math.random() * 0.6, z: o.row + rnd(1.6), vx: o.vx * 0.3 + rnd(13), vy: 1 + Math.random() * 6, vz: o.vy * 0.3 + rnd(13), s: 0.5, gs: 1.5 + Math.random() * 1.3, a: 0.9, life: 0.35 + Math.random() * 0.75, c: [10, 2.4 + Math.random() * 2.8, 0.45], drag: 3.2 });
@@ -183,8 +183,9 @@ function blowUp(o) {
         WG.flash.position.set(o.col, h * HS + 1.6, o.row);
         WG.flash.intensity = 420;
     }
-    if (!wreck) return;
-    const tilt = view.model.tilt;
+    for (const { obj, model } of views) if (model.wreck) throwPieces(obj, model.wreck, model.tilt);
+}
+function throwPieces(o, wreck, tilt) {
     tilt.updateWorldMatrix(true, false);
     for (const p of wreck.pieces) {
         p.g.position.copy(p.at).applyMatrix4(tilt.matrixWorld);
@@ -206,7 +207,7 @@ function clearWrecks() {
     for (const p of debris) p.g.removeFromParent();
     debris.length = 0;
     if (WG.flash) WG.flash.intensity = 0;
-    for (const { model } of raceModels) showWreck(model, false);
+    for (const { model } of carViews()) showWreck(model, false);
 }
 function showWreck(mo, on) {
     mo.body.visible = !on;
@@ -215,7 +216,7 @@ function showWreck(mo, on) {
 }
 const turnQ = new THREE.Quaternion();
 function updateWrecks(dt) {
-    for (const m of raceModels) {
+    for (const m of carViews()) {
         const on = m.obj.wreck > 0 && !!m.model.wreck;
         showWreck(m.model, on);
         for (const l of carLights) if (l.userData.car === m.obj) l.intensity = on ? 0 : BEAM;

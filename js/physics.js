@@ -32,11 +32,14 @@ function placeOnGrid(obj, slot) {
     obj.skidL = obj.skidR = null;
     obj.pi = slot.idx;
     locate(obj);
+    straighten(obj);
 }
 
 function initCar() {
     placeOnGrid(car, getStartFormation()[3]);
     applyCarStats(ui.carSelIdx);
+    towing(car);
+    hitchUp(car, CAR_TYPES[ui.carSelIdx].shape);
 }
 
 // Height over the ground right now; tiny hops don't count as flying
@@ -232,7 +235,7 @@ function tyreEffects(o, dt, onTrack, hb) {
         o.skidL = o.skidR = null;
     } else {
         const c = Math.cos(o.angle), s = Math.sin(o.angle);
-        const f = -0.92, w = 0.56;
+        const f = o.isVan ? 0 : -0.92, w = o.isVan ? 0.62 : 0.56;
         const L = [o.col + c * f + s * w, o.row + s * f - c * w], R = [o.col + c * f - s * w, o.row + s * f + c * w];
         if (o.skidL && Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) < 2) {
             if (Math.hypot(L[0] - o.skidL[0], L[1] - o.skidL[1]) > 0.12) {
@@ -287,6 +290,8 @@ function initAICars(demo = false) {
             wander: Math.random() * 100, lane: 0, pathIdx: slots[i].idx,
         };
         placeOnGrid(ai, slots[i]);
+        towing(ai);
+        hitchUp(ai, ai.shape);
         ai.lane = i % 2 ? -1.4 : 1.4;
         aiCars.push(ai);
     }
@@ -304,11 +309,11 @@ function updateAICars(dt) {
         // ── pick a lane: own habit, plus getting around slower traffic
         ai.wander += dt;
         let want = Math.sin(ai.wander * 0.23) * 1.1;
-        const others = racing ? [car, ...aiCars] : aiCars;
+        const field = racing ? [car, ...aiCars] : aiCars, others = field.concat(vansOf(field));
         const c = Math.cos(ai.angle), s = Math.sin(ai.angle);
         let boxed = 1;
         for (const o of others) {
-            if (o === ai) continue;
+            if (o === ai || o === ai.van) continue;
             const dx = o.col - ai.col, dy = o.row - ai.row;
             const fwd = dx * c + dy * s, lat = -dx * s + dy * c;
             if (fwd > 0 && fwd < 8 && Math.abs(lat) < 2.1) {
@@ -368,6 +373,7 @@ function updateAICars(dt) {
             ai.stuck = 0;
             ai.pi = i;
             locate(ai);
+            straighten(ai);
         }
 
         // ── laps
@@ -395,11 +401,12 @@ function updateAICars(dt) {
 
 // Two circles per car (nose and tail) make contacts follow the body shape
 function resolveCollisions() {
-    const all = gameState === STATE.RACING ? [car, ...aiCars] : aiCars;
+    const cars = gameState === STATE.RACING ? [car, ...aiCars] : aiCars, all = cars.concat(vansOf(cars));
     const R = 0.74, OFF = 0.72;
     for (let i = 0; i < all.length; i++)
         for (let j = i + 1; j < all.length; j++) {
             const a = all[i], b = all[j];
+            if (a.van === b) continue;
             if (Math.abs(a.col - b.col) > 4 || Math.abs(a.row - b.row) > 4) continue;
             if (Math.abs(altitude(a) - altitude(b)) > 3) continue;
             for (const oa of [OFF, -OFF])
@@ -511,6 +518,7 @@ function step(dt) {
             if (!race.finished) updatePlayerProgress(dt);
         }
     } else updateAICars(dt);
+    if (!isCountingDown()) updateVans(dt);
     resolveCollisions();
     moveTrain(dt);
     updateWeapons(dt);

@@ -64,7 +64,7 @@ function fireWeapon(o, w = o.weapon) {
     o.ammo[w]--;
     o.reload = 0.4;
     if (id === "mine") {
-        const m = { col: o.col - c * 2.1, row: o.row - s * 2.1, pi: o.pi, owner: o, age: 0, seen: Math.random() < 0.6 };
+        const v = o.van, m = { col: v ? v.col - Math.cos(v.angle) * 2 : o.col - c * 2.1, row: v ? v.row - Math.sin(v.angle) * 2 : o.row - s * 2.1, pi: o.pi, owner: o, age: 0, seen: Math.random() < 0.6 };
         locate(m);
         m.y = getTerrainHeight(m.col, m.row, m);
         mines.push(m);
@@ -73,10 +73,10 @@ function fireWeapon(o, w = o.weapon) {
         for (const k of [0, Math.PI]) shots.push({ kind: id, owner: o, turn: k, age: 0, life: 7, damage: WEAPONS[w].damage, col: o.col, row: o.row, angle: 0, y: altitude(o) + 1.4, pi: o.pi });
         sfxLaunch(earshot(o));
     } else {
-        const back = id === "rear" ? -1 : 1, t = id === "homing" ? carAhead(o, 110) : null;
+        const back = id === "rear" ? -1 : 1, off = back < 0 && o.van ? 5 : 1.7, t = id === "homing" ? carAhead(o, 110) : null;
         const m = {
             kind: id, owner: o, damage: WEAPONS[w].damage, age: 0, life: id === "homing" ? 6 : 2.4, target: t, pi: o.pi,
-            col: o.col + c * back * 1.7, row: o.row + s * back * 1.7,
+            col: o.col + c * back * off, row: o.row + s * back * off,
             angle: aimFrom(o, back), speed: id === "homing" ? 36 : back > 0 ? Math.max(38, o.speed + 18) : 30,
             y: altitude(o) + 1.2, airborne: true, airHeight: 0,
         };
@@ -184,7 +184,7 @@ function updateWeapons(dt) {
         m.age += dt;
         for (const o of all) {
             // clear of your own mine for a moment; jump one and you're safe
-            if (m.age < (o === m.owner ? 1.5 : 0.3) || Math.hypot(o.col - m.col, o.row - m.row) > 1.35 || Math.abs(altitude(o) - m.y) > 1.5 || !canBeHit(o)) continue;
+            if (m.age < (o === m.owner ? 1.5 : 0.3) || Math.min(Math.hypot(o.col - m.col, o.row - m.row), o.van ? Math.hypot(o.van.col - m.col, o.van.row - m.row) : 9) > 1.35 || Math.abs(altitude(o) - m.y) > 1.5 || !canBeHit(o)) continue;
             explode(m.col, m.row, m.y, 1.2);
             hitCar(o, WEAPONS[W_ID.mine].damage, m.owner);
             mines.splice(i, 1);
@@ -226,9 +226,12 @@ function moveShot(m, dt, all) {
     for (const o of all) {
         if (o === m.owner || !canBeHit(o)) continue;
         // distance to the length of the car, not just its middle
-        const dx = m.col - o.col, dy = m.row - o.row, c = Math.cos(o.angle), s = Math.sin(o.angle);
-        const f = dx * c + dy * s, l = -dx * s + dy * c;
-        if (Math.hypot(f - clamp(f, -1, 1), l) > 0.95 || Math.abs(altitude(o) + 1 - m.y) > 2.6) continue;
+        const touches = (b) => {
+            const dx = m.col - b.col, dy = m.row - b.row, c = Math.cos(b.angle), s = Math.sin(b.angle);
+            const f = dx * c + dy * s, l = -dx * s + dy * c;
+            return Math.hypot(f - clamp(f, -1, 1), l) <= 0.95 && Math.abs(altitude(b) + 1 - m.y) <= 2.6;
+        };
+        if (!touches(o) && !(o.van && touches(o.van))) continue;
         explode(m.col, m.row, m.y, 1);
         hitCar(o, m.damage, m.owner);
         return false;

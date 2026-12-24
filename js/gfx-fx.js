@@ -167,18 +167,18 @@ function updateCamera(dt) {
         if (cut) cs.up = P.y;
         cs.up += (P.y - cs.up) * e(9);
         if (mode === 1) {
-            const d = lerp(4.5, 5.0, sp) * (wide < 1 ? 1.35 : 1);
+            const tow = f.van ? 1 : 0, d = (lerp(4.5, 5.0, sp) + 3.6 * tow) * (wide < 1 ? 1.35 : 1); // back and up, to see over a caravan
             const px = P.x - c * d, pz = P.z - s * d;
             const gy = clamp(px, 0, 200) === px && clamp(pz, 0, 200) === pz ? worldY(px, pz) : cs.up;
-            cam.position.set(px, Math.max(cs.up + 1.72, gy + 0.75), pz);
+            cam.position.set(px, Math.max(cs.up + 1.72 + 1.5 * tow, gy + 0.75), pz);
             cam.lookAt(P.x + c * 4, cs.up + 0.62, P.z + s * 4);
             fov = lerp(56, 71, sp * sp);
             blur = 0.055 * smooth(0.6, 1, sp);
             uSee.value = 1;
         } else {
-            const n = raceModels[raceModels.length - 1].model.st;
-            cam.position.set(P.x + c * 0.28, P.y + 1.12, P.z + s * 0.28);
-            cam.lookAt(P.x + c * 12, P.y + 0.85 + Math.sin(n.nz) * 12, P.z + s * 12);
+            const own = raceModels[raceModels.length - 1].model, n = own.st, [ex, ey] = own.eye || [0.28, 1.12];
+            cam.position.set(P.x + c * ex, P.y + ey, P.z + s * ex);
+            cam.lookAt(P.x + c * 12, P.y + ey - 0.27 + Math.sin(n.nz) * 12, P.z + s * 12);
             fov = lerp(66, 80, sp * sp);
             blur = 0.07 * smooth(0.6, 1, sp);
         }

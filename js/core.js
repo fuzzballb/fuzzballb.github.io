@@ -290,6 +290,44 @@ const CAR_TYPES = [
             grip: 14,
         },
     },
+    {
+        name: "RAZOR",
+        desc: "Nineties supercar, straight off the Amiga",
+        shape: "wedge",
+        cylinders: 8,
+        colors: {
+            top: "#ec0f18",
+            side: "#cc0d15",
+            dark: "#a80b12",
+            stroke: "#6c070c",
+        },
+        stats: {
+            maxSpeed: 28,
+            accel: 19,
+            brake: 28,
+            turnSpeed: 2.3,
+            grip: 8,
+        },
+    },
+    {
+        name: "BUTTERCUP",
+        desc: "Prime beef on monster tyres",
+        shape: "cow",
+        cylinders: 8,
+        colors: {
+            top: "#f5b70a",
+            side: "#d69c06",
+            dark: "#a87a04",
+            stroke: "#6b4d02",
+        },
+        stats: {
+            maxSpeed: 25,
+            accel: 21,
+            brake: 27,
+            turnSpeed: 2.3,
+            grip: 11,
+        },
+    },
 ];
 
 // ── Custom Cars ────────────────────────────────────────────────────────

@@ -263,6 +263,8 @@ skidMesh.frustumCulled = false;
 const skidScene = new THREE.Scene();
 skidScene.add(skidMesh);
 let skidN = 0;
+// The painted grid boxes move along with the starting places
+const markGrid = () => gridSlots().forEach(([s, w], i) => terrU.uGrid.value[i].set(s, w));
 function addSkid(a, b, level) {
     if (skidN >= skidMax) return;
     const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, w = 0.13, nx = (-dy / l) * w, ny = (dx / l) * w;

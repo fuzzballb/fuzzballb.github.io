@@ -378,6 +378,7 @@ const MENU_PAGES = {
         ["Tracks", null, openPage("tracks")],
         ["Difficulty", () => difficulty().name, () => cycleDifficulty()],
         ["Weapons", () => (weaponsOn ? "On" : "Off"), () => toggleWeapons()],
+        ["Caravans", () => (caravansOn ? "On" : "Off"), () => toggleCaravans()],
         ["How to play", null, () => (gameState = STATE.HOWTO)],
         ["Graphics", () => qualityName(), () => cycleQuality()],
         ["Sound", () => (audio.soundOn ? "On" : "Off"), () => toggleSound()],
