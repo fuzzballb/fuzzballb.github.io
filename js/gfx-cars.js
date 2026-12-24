@@ -51,6 +51,17 @@ const BODIES = {
         win: { screen: [-0.04, 0.84], rear: [-1.68, -0.95], side: [-1.5, 0.62], pillars: [-0.68] },
         doors: [-0.74, 0.62], spoiler: "blade", lights: { y: 0.6, z: 0.57, w: 0.17, h: 0.06, r: 0.052, pods: [-0.12, 0, 0.12] }, tail: { y: 0.86, z: 0.5, w: 0.1, h: 0.09 }, exhaust: 2,
     },
+    // four-door saloon with a chequered flank
+    police: {
+        len: [-2.2, 2.2], bottom: [[-2.2, 0.36], [-1.85, 0.2], [1.85, 0.17], [2.2, 0.22]],
+        belt: [[-2.2, 0.93], [-1.5, 0.98], [-0.6, 0.93], [0.7, 0.9], [1.5, 0.85], [2.2, 0.72]],
+        top: [[-2.2, 0.98], [-1.95, 1.04], [-1.5, 1.1], [-0.85, 1.4], [-0.2, 1.47], [0.2, 1.42], [0.95, 1.02], [1.6, 0.95], [2.0, 0.86], [2.2, 0.76]],
+        width: [[-2.2, 0.82], [-1.9, 0.91], [-1.3, 0.95], [0, 0.91], [1.35, 0.94], [1.85, 0.89], [2.2, 0.77]],
+        roofW: [[-2.2, 0.72], [-1.5, 0.68], [-0.7, 0.6], [0.2, 0.61], [0.95, 0.75], [1.6, 0.78], [2.2, 0.66]],
+        cabin: [-1.6, 0.95], wheels: { f: 1.36, b: -1.3, r: 0.345, t: 0.82, w: 0.26 }, bulge: 0.09, police: true,
+        win: { screen: [0.28, 0.9], rear: [-1.42, -0.9], side: [-1.15, 0.66], pillars: [-0.32] },
+        doors: [-0.4, 0.62], spoiler: "none", lights: { y: 0.66, z: 0.58, w: 0.19, h: 0.1 }, tail: { y: 0.8, z: 0.56, w: 0.22, h: 0.09 }, exhaust: 2,
+    },
 };
 const veeHalf = (x) => lerp(0.13, 0.62, clamp((1.86 - x) / 1.0, 0, 1)); // half width of the V panel
 const ATLAS = { side: [0, 0.25], top: [0.5, 0.36], end: [0.86, 0.14] };
@@ -160,7 +171,7 @@ function loftCar(B) {
 function paintLivery(B, f, colors, num, seed) {
     const S = 2048, col = makeCanvas(S), mat = makeCanvas(S), c = col.getContext("2d"), m = mat.getContext("2d");
     const r = rng(seed + 3), [x0, x1] = B.len, L = x1 - x0, PX = S / L;
-    const plain = B.plain, style = plain ? -1 : seed % 4, white = "#e9e9e6", dark = "#101114", accent = [white, "#15161a", white, "#e8b21c"][style] || white, roofCol = "#24262a";
+    const plain = B.plain, cop = B.police, style = plain || cop ? -1 : seed % 4, white = "#e9e9e6", dark = "#101114", accent = [white, "#15161a", white, "#e8b21c"][style] || white, roofCol = "#24262a";
     c.fillStyle = colors.top;
     c.fillRect(0, 0, S, S);
     m.fillStyle = "rgb(255,78,96)";
@@ -196,6 +207,14 @@ function paintLivery(B, f, colors, num, seed) {
         if (style === 1) both((g, M2) => { fillCol(g, M2, accent); path(g, [[x0 - 0.2, 0], [0.1, 0], [-0.9, 1.6], [x0 - 0.2, 1.6]]); g.fill(); fillCol(g, M2, "#d8d8d2"); path(g, [[0.14, 0], [0.24, 0], [-0.76, 1.6], [-0.86, 1.6]]); g.fill(); }, PAINT);
         if (style === 2) both((g, M2) => { for (let k = 0; k < 3; k++) { fillCol(g, M2, k === 1 ? dark : accent); path(g, [[-0.4 - k * 0.32, 0], [-0.18 - k * 0.32, 0], [0.42 - k * 0.32, 1.0], [0.2 - k * 0.32, 1.0]]); g.fill(); } }, PAINT);
         if (style === 3) both((g, M2) => { fillCol(g, M2, accent); g.fillRect(x0 - 0.2, 0, L + 0.4, 0.4); fillCol(g, M2, dark); g.fillRect(x0 - 0.2, 0.4, L + 0.4, 0.035); }, PAINT);
+        if (cop) both((g, M2) => {
+            for (let i = 0; i < 13; i++) for (let k = 0; k < 2; k++) {
+                fillCol(g, M2, (i + k) % 2 ? "#f2e01c" : "#1243b0");
+                g.fillRect(x0 + (i * L) / 13, 0.52 + k * 0.17, L / 13 + 0.003, 0.172);
+            }
+            fillCol(g, M2, colors.top);
+            g.fillRect(B.doors[0] + 0.03, 0.5, B.doors[1] - B.doors[0] - 0.05, 0.38);
+        }, PAINT);
         // lower sill
         both((g, M2) => { fillCol(g, M2, "#17181b"); g.fillRect(x0, 0, L, plain ? 0.18 : 0.245); }, MATTE);
         // windows
@@ -261,8 +280,9 @@ function paintLivery(B, f, colors, num, seed) {
             g.restore();
         }, "rgb(255,70,0)");
         const cy = 0.63;
-        if (!plain) text(String(num ?? "00"), (d0 + d1) / 2 + 0.02, cy, 190, "#111", "#f1f1ee");
-        if (!plain) text("TREACLE", B.wheels.f - 0.62 < d1 ? x1 - 0.62 : B.wheels.f - 0.62, 0.33, 40, accent);
+        if (cop) text("POLICE", (d0 + d1) / 2 + 0.01, 0.69, 150, "#1243b0");
+        if (!plain && !cop) text(String(num ?? "00"), (d0 + d1) / 2 + 0.02, cy, 190, "#111", "#f1f1ee");
+        if (!plain && !cop) text("TREACLE", B.wheels.f - 0.62 < d1 ? x1 - 0.62 : B.wheels.f - 0.62, 0.33, 40, accent);
         c.restore();
         m.restore();
     }
@@ -307,7 +327,7 @@ function paintLivery(B, f, colors, num, seed) {
         for (const q of [-1, 1]) sh([[0.95, q * veeHalf(0.95)], [1.86, q * 0.13], [1.93, q * 0.09], [1.97, 0]], 0.012);
     } else sh([[W.screen[1] + 0.07, -0.76], [hx - 0.1, -0.7], [hx, -0.45], [hx + 0.05, 0], [hx, 0.45], [hx - 0.1, 0.7], [W.screen[1] + 0.07, 0.76]]);
     if (B.spoiler === "duck") sh([[W.rear[0] - 0.05, -0.68], [x0 + 0.12, -0.7], [x0 + 0.12, 0.7], [W.rear[0] - 0.05, 0.68]]);
-    if (!plain) both((g, M2) => { if (!M2) g.fillStyle = "#08080a"; for (const z of [-1, 1]) for (let k = 0; k < 4; k++) g.fillRect(W.screen[1] + 0.42 + k * 0.075, z * 0.42 - 0.12, 0.035, 0.24); }, MATTE);
+    if (!plain && !cop) both((g, M2) => { if (!M2) g.fillStyle = "#08080a"; for (const z of [-1, 1]) for (let k = 0; k < 4; k++) g.fillRect(W.screen[1] + 0.42 + k * 0.075, z * 0.42 - 0.12, 0.035, 0.24); }, MATTE);
     // bonnet pins
     if (!plain) both((g, M2) => { if (!M2) g.fillStyle = "#c9ccd0"; for (const z of [-0.5, 0.5]) { g.beginPath(); g.arc(hx - 0.14, z, 0.028, 0, 7); g.fill(); } }, CHROME);
     const ttext = (t, x, z, px, k, box, rot = Math.PI / 2) => both((g, M2) => {
@@ -323,8 +343,9 @@ function paintLivery(B, f, colors, num, seed) {
         g.fillText(t, 0, 0);
         g.restore();
     }, "rgb(255,70,0)");
-    if (!plain) ttext(String(num ?? "00"), (W.screen[0] + W.rear[1]) / 2, 0, 270, "#111", "#f1f1ee");
-    if (!plain) ttext("SKIDDERS", W.screen[0] + 0.055, 0, 44, style === 1 ? "#111" : "#fff");
+    if (cop) ttext("POLICE", W.screen[1] + 0.5, 0, 200, "#1243b0", null, -Math.PI / 2);
+    if (!plain && !cop) ttext(String(num ?? "00"), (W.screen[0] + W.rear[1]) / 2, 0, 270, "#111", "#f1f1ee");
+    if (!plain) ttext(cop ? "POLICE" : "SKIDDERS", W.screen[0] + 0.055, 0, 44, style === 1 ? "#111" : "#fff", null, cop ? -Math.PI / 2 : Math.PI / 2);
     c.restore();
     m.restore();
     // ── nose and tail
@@ -595,7 +616,7 @@ function buildRoadCar(shape, colors, num, seed) {
         const y = f.top(-1.72) + 0.13;
         carbon.push(wingGeo(0.3, 1.36, -1.74, y, -0.06, 0.03, 0.03));
         for (const s of [1, -1]) carbon.push(box(0.16, 0.15, 0.02, -1.74, y - 0.075, s * 0.5));
-    } else {
+    } else if (B.spoiler !== "none") {
         body.push(wingGeo(0.42, 1.66, x0 + 0.2, f.top(x0 + 0.2) + 0.1, -0.24, 0.02, 0.05));
         for (const s of [1, -1]) body.push(box(0.26, 0.12, 0.05, x0 + 0.24, f.top(x0 + 0.25) + 0.04, s * 0.6));
     }
@@ -879,12 +900,14 @@ function buildCustom(shape) {
 
 // Assemble: root (position, heading) > tilt (slope) > body (suspension)
 function buildCarModel(shape, colors, num, seed = 0) {
-    const src = typeof shape === "object" ? buildCustom(shape) : shape === "formula" ? buildFormula(colors, num, seed) : shape === "pig" ? buildPig(colors, num) : shape === "cow" ? buildCow(colors) : buildRoadCar(shape, colors, num, seed);
+    const src = typeof shape === "object" ? buildCustom(shape) : RESCUE[shape] ? RESCUE[shape](colors, num, seed) : shape === "formula" ? buildFormula(colors, num, seed) : shape === "pig" ? buildPig(colors, num) : shape === "cow" ? buildCow(colors) : buildRoadCar(shape, colors, num, seed);
     const root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Group();
     body.add(src.grp);
     tilt.add(body);
     root.add(tilt);
     tilt.scale.setScalar(M);
+    // the beacons' light lies on the road, so it stays out of the swaying body
+    if (src.beacons) tilt.add(...src.beacons.map((b) => b.pool));
     const wh = src.wh, wheels = [];
     for (const [x, s, front] of [[wh.f, 1, 1], [wh.f, -1, 1], [wh.b, 1, 0], [wh.b, -1, 0]]) {
         const w = makeWheel(wh.r, front ? wh.w : wh.wb || wh.w, src.rim, src.rimCol), hub = new THREE.Group();
@@ -894,7 +917,7 @@ function buildCarModel(shape, colors, num, seed = 0) {
         tilt.add(hub);
         wheels.push({ hub, spin: w.userData.spin, side: s, front, x, base: wh.r });
     }
-    return { root, tilt, body, wheels, tailM: src.tailM, headM: src.headM, r: wh.r, lamp: src.lamp, eye: src.eye, st: { pitch: 0, roll: 0, heave: 0, vh: 0, lastV: 0, nx: 0, nz: 0 } };
+    return { root, tilt, body, wheels, tailM: src.tailM, headM: src.headM, r: wh.r, lamp: src.lamp, eye: src.eye, tall: src.tall, beacons: src.beacons, st: { pitch: 0, roll: 0, heave: 0, vh: 0, lastV: 0, nx: 0, nz: 0 } };
 }
 
 let raceModels = []; // [{obj, model}]
@@ -928,7 +951,8 @@ function buildRaceCars() {
     // two real beams, one per headlamp, for every car
     for (const l of carLights) l.removeFromParent();
     carLights.length = 0;
-    if (currentLevel.look.lights) for (const { obj, model: f } of raceModels) for (const side of [1, -1]) {
+    // (on lite only the player's: every beam costs time on every pixel)
+    if (currentLevel.look.lights) for (const { obj, model: f } of raceModels) if (!Q().lite || obj === raceModels[raceModels.length - 1].obj) for (const side of [1, -1]) {
         const s = new THREE.SpotLight(0xffe6bd, BEAM, 38, 0.56, 0.9, 1.25);
         s.position.set(f.lamp[0] - 0.35, f.lamp[1], side * f.lamp[2]);
         // dipped, so the light starts just ahead of the bumper, and nearly parallel
@@ -979,6 +1003,7 @@ function poseCar(o, mo, dt) {
         w.hub.position.y = w.base - (airClearance(o) > 0.35 ? 0.05 : 0);
     }
     mo.tailM.emissiveIntensity = (o.braking > 0.1 ? 6 : 0) + (mo.tailBase || 0.25);
+    flashBeacons(mo, !(o.wreck > 0) && airClearance(o) < 0.35);
 }
 
 // ── Showroom ───────────────────────────────────────────────────────────
@@ -1043,6 +1068,7 @@ function renderShowroom(dt) {
     show.spin += dt * 0.42;
     show.model.root.rotation.y = show.spin;
     show.model.root.position.y = 0.09;
+    flashBeacons(show.model);
     for (const w of show.model.wheels) if (w.front) w.hub.rotation.y = 0.3;
     const wide = window.innerWidth / window.innerHeight, c = show.cam, d = wide > 1.25 ? 8.2 : 11;
     c.aspect = wide;

@@ -10,22 +10,45 @@ function worldSteps() {
     ];
 }
 function cycleQuality() {
-    const order = ["auto", "0", "1", "2", "3"];
-    qualityPref = order[(order.indexOf(qualityPref) + 1) % 5];
-    savePref("quality", qualityPref);
-    setQuality(qualityPref === "auto" ? 2 : +qualityPref);
+    const order = ["auto", ...QUALITY.map((_, i) => String(i))];
+    qualityPref = order[(order.indexOf(qualityPref) + 1) % order.length];
+    savePref("gfx", qualityPref);
+    setQuality(qualityPref === "auto" ? autoStart : +qualityPref);
     perf.reset();
 }
 function setQuality(i) {
     qIdx = i;
     resizeGfx();
+    applyDetail();
+    detailTerrain();
+    detailNature();
     if (heightTex) buildGrass();
+}
+// Shader and texture settings that depend on the quality level
+let detailLite = false;
+function applyDetail() {
+    for (const u of [terrU.tAlb, terrU.tNrm]) {
+        const t = u.value, an = Math.min(Q().anis, 8);
+        if (!t || t.anisotropy === an) continue;
+        t.anisotropy = an;
+        t.needsUpdate = true;
+    }
+    const lite = !!Q().lite;
+    if (lite === detailLite) return;
+    detailLite = lite;
+    for (const m of [terrMat, grassMat, waterMat, skyMat]) {
+        if (lite) m.defines = { ...m.defines, LITE: "" };
+        else delete m.defines.LITE;
+        m.needsUpdate = true;
+    }
+    renderer.shadowMap.type = shadowKind();
+    for (const s of [scene, show.scene]) if (s) s.traverse((o) => o.material && [].concat(o.material).forEach((m) => (m.needsUpdate = true)));
 }
 // Auto quality: step down if the frame rate can't hold
 const perf = {
     t: 0, n: 0, reset() { this.t = this.n = 0; },
     tick(dt) {
-        if (qualityPref !== "auto" || dt > 0.25 || document.hidden) return;
+        if (qualityPref !== "auto" || dt > 1 || document.hidden) return;
         this.t += dt;
         this.n++;
         if (this.t < 3) return;
@@ -112,7 +135,7 @@ window.SKID = {
 };
 
 queueLoad("Surveying the tracks", () => { loadTracks(); allTracks().forEach(trackInfo); });
-queueLoad("Mixing the asphalt", () => { resizeGfx(); setGroundTextures(); });
+queueLoad("Mixing the asphalt", () => { resizeGfx(); setGroundTextures(); applyDetail(); });
 queueLoad("Growing the trees", () => { buildSpecies(); initFx(); carMaterials(); });
 currentLevel = LEVELS[demoLevelIdx++];
 queueWorld(() => {

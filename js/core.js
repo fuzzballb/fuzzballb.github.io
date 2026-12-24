@@ -328,6 +328,66 @@ const CAR_TYPES = [
             grip: 11,
         },
     },
+    {
+        name: "PATROL",
+        num: 99,
+        desc: "Police car, built for the chase",
+        shape: "police",
+        cylinders: 8,
+        colors: {
+            top: "#eef0f2",
+            side: "#cfd3d8",
+            dark: "#a4aab2",
+            stroke: "#5c636c",
+        },
+        stats: {
+            maxSpeed: 27,
+            accel: 20,
+            brake: 31,
+            turnSpeed: 2.5,
+            grip: 9,
+        },
+    },
+    {
+        name: "MEDIC",
+        num: 12,
+        desc: "Ambulance, always in a hurry",
+        shape: "ambulance",
+        cylinders: 6,
+        colors: {
+            top: "#e4dd14",
+            side: "#c2bc10",
+            dark: "#97920c",
+            stroke: "#56530a",
+        },
+        stats: {
+            maxSpeed: 24,
+            accel: 18,
+            brake: 29,
+            turnSpeed: 2.4,
+            grip: 9,
+        },
+    },
+    {
+        name: "BIG RED",
+        num: 18,
+        desc: "Fire engine with a ladder on top",
+        shape: "firetruck",
+        cylinders: 8,
+        colors: {
+            top: "#d01218",
+            side: "#ae0f14",
+            dark: "#860b10",
+            stroke: "#4c0608",
+        },
+        stats: {
+            maxSpeed: 23,
+            accel: 16,
+            brake: 27,
+            turnSpeed: 2.1,
+            grip: 10,
+        },
+    },
 ];
 
 // ── Custom Cars ────────────────────────────────────────────────────────

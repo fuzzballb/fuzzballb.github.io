@@ -5,7 +5,11 @@
 const GLSL_NOISE = `
 float gh(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 float gn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y); }
+#ifdef LITE
+float gf(vec2 p){ return gn(p)*.62+gn(p*2.03+17.)*.38; }
+#else
 float gf(vec2 p){ return gn(p)*.5+gn(p*2.03+17.)*.27+gn(p*4.1+31.)*.15+gn(p*8.3+5.)*.08; }
+#endif
 float patchy(vec2 p){ return smoothstep(.5,.62,gf(p*.045)+(gn(p*.6)-.5)*.13); }`;
 const terrU = {
     tAlb: { value: null }, tNrm: { value: null }, tTrack: { value: null }, tSkid: { value: null }, tHeight: { value: null },
@@ -39,7 +43,12 @@ vec4 gAlb; vec4 gNrm;
 void lay(vec2 uv, float l, vec3 tint, float w, float far){
   if (w < .004) return;
   vec4 a = texture(tAlb, vec3(uv,l)), a2 = texture(tAlb, vec3(uv*.19+.37,l));
-  vec4 n = texture(tNrm, vec3(uv,l)), n2 = texture(tNrm, vec3(uv*.19+.37,l));
+  vec4 n = texture(tNrm, vec3(uv,l));
+#ifdef LITE
+  vec4 n2 = n;
+#else
+  vec4 n2 = texture(tNrm, vec3(uv*.19+.37,l));
+#endif
   float k = .35 + .4*far;
   gAlb += vec4(mix(a.rgb,a2.rgb,k)*tint, a.a)*w; gNrm += mix(n,n2,k*.8)*w; }
 float line(float d, float half_, float aa){ return 1.-smoothstep(half_-aa, half_+aa, abs(d)); }`)
@@ -187,6 +196,14 @@ function buildTerrain() {
             q += 6;
         }
     const index = new THREE.BufferAttribute(idx, 1);
+    // the same chunk with every other grid line, for the lite setting
+    const thin = [];
+    for (let y = 0; y < n; y += 2)
+        for (let x = 0; x < n; x += 2) {
+            const a = y * (n + 1) + x, b = a + 2, c = a + 2 * (n + 1), d = c + 2;
+            thin.push(a, c, b, b, c, d);
+        }
+    const thinIndex = new THREE.BufferAttribute(new Uint16Array(thin), 1);
     for (let cy = 0; cy < CH; cy++)
         for (let cx = 0; cx < CH; cx++) {
             const pos = new Float32Array((n + 1) * (n + 1) * 3), nor = new Float32Array(pos.length);
@@ -208,12 +225,14 @@ function buildTerrain() {
             g.setIndex(index);
             const m = new THREE.Mesh(g, terrMat);
             m.receiveShadow = true;
-            m.castShadow = true;
+            m.userData.index = [index, thinIndex];
+            m.userData.casts = true;
+            m.renderOrder = 5; // the costliest shader: only paint what nothing covers
             terrGroup.add(m);
         }
     // outer land: rings growing from the map border to the horizon
     const per = 4 * (HN - 1), rings = 72, P = new Float32Array((per + 1) * rings * 3);
-    const I = [];
+    const SECT = 16, I = [], parts = Array.from({ length: SECT }, () => [[], []]);
     for (let j = 0; j < rings; j++) {
         const k = j === 0 ? 1 : 1 + 0.01 * j + 14 * Math.pow(j / (rings - 1), 3.2);
         for (let i = 0; i <= per; i++) {
@@ -225,8 +244,13 @@ function buildTerrain() {
             P[o + 1] = (j === 0 ? hAt(Math.round(bx / HCELL), Math.round(by / HCELL)) : naturalElev(x, y) * HS);
             P[o + 2] = y;
             if (j < rings - 1 && i < per) {
+                const [Q1, Q2] = parts[(i * SECT / per) | 0];
                 const a = j * (per + 1) + i, c = a + per + 1;
                 I.push(a, a + 1, c, a + 1, c + 1, c);
+                Q1.push(a, a + 1, c, a + 1, c + 1, c);
+                // the first ring stays whole so it meets the map's edge
+                if (j === 0) Q2.push(a, a + 1, c, a + 1, c + 1, c);
+                else if (i % 4 === 0) Q2.push(a, a + 4, c, a + 4, c + 4, c);
             }
         }
     }
@@ -234,10 +258,19 @@ function buildTerrain() {
     og.setAttribute("position", new THREE.BufferAttribute(P, 3));
     og.setIndex(I);
     og.computeVertexNormals();
-    const om = new THREE.Mesh(og, terrMat);
-    om.receiveShadow = true;
-    om.frustumCulled = false;
-    terrGroup.add(om);
+    // in sectors, so the land behind the camera is skipped
+    for (const lists of parts) {
+        const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new V3();
+        g.setAttribute("position", og.attributes.position);
+        g.setAttribute("normal", og.attributes.normal);
+        for (const i of lists[0]) box.expandByPoint(v.fromBufferAttribute(og.attributes.position, i));
+        g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+        const om = new THREE.Mesh(g, terrMat);
+        om.receiveShadow = true;
+        om.renderOrder = 5;
+        om.userData.index = lists.map((l) => new THREE.BufferAttribute(new Uint32Array(l), 1));
+        terrGroup.add(om);
+    }
 
     // water where the land dips below it
     waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-Math.PI / 2), waterMat);
@@ -246,6 +279,16 @@ function buildTerrain() {
     waterMesh.receiveShadow = true;
     terrGroup.add(waterMesh);
     scene.add(terrGroup);
+    detailTerrain();
+}
+function detailTerrain() {
+    if (!terrGroup) return;
+    for (const m of terrGroup.children) {
+        const ix = m.userData.index;
+        if (!ix) continue;
+        m.geometry.setIndex(ix[Q().lite ? 1 : 0]);
+        m.castShadow = !!m.userData.casts && !Q().lite;
+    }
 }
 
 // ── Skid marks: painted once into a texture, kept all race ─────────────

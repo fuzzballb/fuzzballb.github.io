@@ -391,8 +391,13 @@ function plantNature() {
         const [cx, cz] = key.split(",").map(Number), near = new THREE.Group(), far = new THREE.Group();
         for (const [k, list] of c.near) {
             const [kind, v] = k.split(":"), sp = SPECIES[kind], g = sp.geos[v];
+            // cacti and dead trees have no far version, so they always show
             const tgt = sp.imp || kind === "bush" ? near : natureGroup;
-            if (g.wood) tgt.add(inst(g.wood, sp.wood, list, true, 3));
+            if (g.wood) {
+                const w = inst(g.wood, sp.wood, list, true, 3);
+                w.userData.trunk = !!g.leaf; // the leaves' shadow is enough on lite
+                tgt.add(w);
+            }
             if (g.leaf) tgt.add(inst(g.leaf, sp.leaf, list, true, 3));
             if (sp.imp) far.add(inst(impGeo, sp.imp[v].mat, list, false, 10));
         }
@@ -401,11 +406,15 @@ function plantNature() {
         treeCells.push({ x: (cx + 0.5) * CS, z: (cz + 0.5) * CS, near, far });
     }
     rockSet.mat.color.setRGB(...look.rockTint);
-    rockM.forEach((l, i) => l.length && natureGroup.add(inst(rockSet.geos[i], rockSet.mat, l, true, 1)));
+    rockM.forEach((l, i) => byCell(l).forEach((c) => natureGroup.add(inst(rockSet.geos[i], rockSet.mat, c.map((k) => l[k]), true, 1))));
     scene.add(natureGroup);
+    detailNature();
+}
+function detailNature() {
+    if (natureGroup) natureGroup.traverse((m) => m.userData.trunk && (m.castShadow = !Q().lite));
 }
 function updateTreeLOD() {
-    const lim = (qIdx === 0 ? 45 : qIdx === 1 ? 75 : 115) * (cam.fov < 40 ? 1.35 : 1);
+    const lim = Q().trees * (cam.fov < 40 ? 1.35 : 1);
     for (const c of treeCells) {
         const far = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) > lim;
         c.near.visible = !far;

@@ -4,7 +4,7 @@
 // then the van swings out and tugs at whatever tows it.
 let caravansOn = loadPref("caravans", "off") === "on";
 const VAN = { L: 2.1, grip: 16, hold: 36, tug: 0.07, fold: 1.05 }; // L: ball to axle
-const HITCH = { compact: 2.2, muscle: 2.5, wedge: 2.3, formula: 2.4, cow: 1.55, pig: 1.75 }; // metres behind the middle
+const HITCH = { compact: 2.2, muscle: 2.5, wedge: 2.3, formula: 2.4, cow: 1.55, pig: 1.75, police: 2.4, ambulance: 2.55, firetruck: 2.85 }; // metres behind the middle
 
 function toggleCaravans() {
     caravansOn = !caravansOn;

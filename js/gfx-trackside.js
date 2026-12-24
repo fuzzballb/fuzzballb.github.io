@@ -103,8 +103,12 @@ function buildTrackside() {
         G.add(q);
         return q;
     };
-    const instances = (geo, m, list, colors) => {
+    const instances = (geo, m, list, colors, whole = false) => {
         if (!list.length) return null;
+        if (!whole) {
+            for (const c of byCell(list)) instances(geo, m, c.map((i) => list[i]), colors && c.map((i) => colors[i]), true);
+            return null;
+        }
         const q = new THREE.InstancedMesh(geo, m, list.length);
         list.forEach((x, i) => q.setMatrixAt(i, x));
         if (colors) colors.forEach((c, i) => q.setColorAt(i, c));
@@ -340,7 +344,7 @@ function buildTrackside() {
             sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat fx = position.x; transformed.z += sin(uTime*5.+fx*6.+position.y*1.6+instanceMatrix[3].x)*.11*fx/.5; transformed.x -= smoothstep(1.6,.7,position.y)*fx*.45;");
         };
     }
-    flagMesh = instances(fg, TS.flag, fm, fm.map(() => new THREE.Color(0.3, 0.012, 0.012)));
+    flagMesh = instances(fg, TS.flag, fm, fm.map(() => new THREE.Color(0.3, 0.012, 0.012)), true); // whole: recoloured by index
     instances(new THREE.CylinderGeometry(0.022, 0.03, 2.9, 7), mat.steel, pm);
 
     // cones guiding the jump

@@ -1,14 +1,22 @@
 "use strict";
 // ── Renderer, sky, light and post-processing ───────────────────────────
 const V3 = THREE.Vector3;
+// "lite" also swaps in simpler ground shading, coarser land and fewer shadows
 const QUALITY = [
-    { name: "Low", scale: 0.8, msaa: 0, ao: false, shadow: 1024, grass: 9000, anis: 2, far: 0.35 },
-    { name: "Medium", scale: 1, msaa: 2, ao: false, shadow: 2048, grass: 26000, anis: 4, far: 0.7 },
-    { name: "High", scale: 1, msaa: 4, ao: true, shadow: 4096, grass: 60000, anis: 8, far: 1 },
-    { name: "Ultra", scale: 1.5, msaa: 4, ao: true, shadow: 4096, grass: 110000, anis: 16, far: 1 },
+    { name: "Very low", scale: 0.6, msaa: 0, ao: false, shadow: 1024, grass: 3500, anis: 2, far: 0.2, trees: 30, lite: true },
+    { name: "Low", scale: 0.8, msaa: 0, ao: false, shadow: 1024, grass: 9000, anis: 2, far: 0.35, trees: 45 },
+    { name: "Medium", scale: 1, msaa: 2, ao: false, shadow: 2048, grass: 26000, anis: 4, far: 0.7, trees: 75 },
+    { name: "High", scale: 1, msaa: 4, ao: true, shadow: 4096, grass: 60000, anis: 8, far: 1, trees: 115 },
+    { name: "Ultra", scale: 1.5, msaa: 4, ao: true, shadow: 4096, grass: 110000, anis: 16, far: 1, trees: 115 },
 ];
-let qualityPref = loadPref("quality", "auto");
-let qIdx = qualityPref === "auto" ? 2 : clamp(+qualityPref || 0, 0, 3);
+// saved as "gfx"; the older "quality" setting had no Very low, so it counts from Low
+let qualityPref = loadPref("gfx", null);
+if (qualityPref === null) {
+    const old = loadPref("quality", "auto");
+    qualityPref = old === "auto" ? "auto" : String(clamp(+old || 0, 0, 3) + 1);
+}
+let autoStart = 3; // where Auto begins, lowered below for weak graphics chips
+let qIdx = 0;
 const Q = () => QUALITY[qIdx];
 
 // Fog that glows toward the sun and thins with height. The sun's compass
@@ -35,8 +43,16 @@ try {
     document.getElementById("nogl").hidden = false;
     throw e;
 }
+{
+    // Auto starts older integrated Intel graphics at the bottom rather than stuttering down to it
+    const gl = renderer.getContext(), x = gl.getExtension("WEBGL_debug_renderer_info");
+    const chip = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    if (/Intel.*(HD|UHD) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(chip)) autoStart = 0;
+}
+qIdx = qualityPref === "auto" ? autoStart : clamp(+qualityPref || 0, 0, QUALITY.length - 1);
+const shadowKind = () => (Q().lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = shadowKind();
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.info.autoReset = false;
 
@@ -64,7 +80,11 @@ const skyMat = new THREE.ShaderMaterial({
     fragmentShader: `varying vec3 vD; uniform vec3 sunDir, sunCol, zen, hor; uniform float cover, time, forEnv;
     float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
     float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-    float fbm(vec2 p, int n){ float a=.5,s=0.; mat2 r=mat2(1.6,1.2,-1.2,1.6); for(int i=0;i<n;i++){ s+=a*vn(p); p=r*p; a*=.5; } return s; }
+    float fbm(vec2 p, int n){
+#ifdef LITE
+      n = min(n, 3);
+#endif
+      float a=.5,s=0.; mat2 r=mat2(1.6,1.2,-1.2,1.6); for(int i=0;i<n;i++){ s+=a*vn(p); p=r*p; a*=.5; } return s; }
     void main(){
       vec3 d = normalize(vD); float mu = dot(d, sunDir), y = max(d.y, 0.);
       vec3 c = mix(hor, zen, 1. - exp(-y * 3.6));
@@ -97,7 +117,7 @@ const skyMat = new THREE.ShaderMaterial({
 });
 const sky = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), skyMat);
 sky.frustumCulled = false;
-sky.renderOrder = -10;
+sky.renderOrder = 10; // last of the solid things, so hidden sky costs nothing
 scene.add(sky);
 const envScene = new THREE.Scene();
 const envSky = new THREE.Mesh(sky.geometry, skyMat);
@@ -222,7 +242,7 @@ const finalMat = fsMat(`varying vec2 vUv; uniform sampler2D t, tB, tA; uniform f
 function resizeGfx() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2) * Q().scale;
     const W = Math.max(2, window.innerWidth), H = Math.max(2, window.innerHeight);
-    const cap = Math.min(1, Math.sqrt((qIdx === 3 ? 8.8e6 : 4.4e6) / (W * H * dpr * dpr)));
+    const cap = Math.min(1, Math.sqrt((qIdx === QUALITY.length - 1 ? 8.8e6 : 4.4e6) / (W * H * dpr * dpr)));
     renderer.setPixelRatio(dpr * cap);
     renderer.setSize(W, H, false);
     const w = glCanvas.width, h = glCanvas.height;
@@ -235,7 +255,7 @@ function resizeGfx() {
         post.ao2 = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { ...hf });
     }
     post.mips = [];
-    for (let i = 1; i <= 6; i++) post.mips.push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), hf));
+    for (let i = 1; i <= (Q().lite ? 4 : 6); i++) post.mips.push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), hf));
     post.w = w;
     post.h = h;
     cam.aspect = W / H;
@@ -275,6 +295,7 @@ function renderFrame(sc, camera, opt = {}) {
     }
     renderer.autoClear = true;
     const u = finalMat.uniforms;
+    if (Q().lite) u.blur.value = 0;
     u.t.value = post.main.texture;
     u.tB.value = post.mips[0].texture;
     u.tA.value = ao ? post.ao2.texture : null;
@@ -283,6 +304,16 @@ function renderFrame(sc, camera, opt = {}) {
 }
 window.addEventListener("resize", resizeGfx);
 
+// Sorts instances into map cells, so the ones out of view can be skipped
+function byCell(list, size = 40) {
+    const cells = new Map();
+    list.forEach((m, i) => {
+        const k = Math.floor(m.elements[12] / size) + "," + Math.floor(m.elements[14] / size);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push(i);
+    });
+    return [...cells.values()];
+}
 const disposeTree = (o) => {
     o.traverse((m) => {
         if (m.geometry && !m.geometry.userData.keep) m.geometry.dispose();

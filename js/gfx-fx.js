@@ -83,7 +83,7 @@ function updateFx(dt) {
         p.z += p.vz * dt;
         p.rot += p.vr * dt;
     }
-    if (!Q().ao) L.length = Math.min(L.length, 350);
+    if (!Q().ao) L.length = Math.min(L.length, Q().lite ? 160 : 350);
     // far to near so the soft puffs layer properly
     const cp = cam.position;
     for (const p of L) p.d = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2;
@@ -167,7 +167,7 @@ function updateCamera(dt) {
         if (cut) cs.up = P.y;
         cs.up += (P.y - cs.up) * e(9);
         if (mode === 1) {
-            const tow = f.van ? 1 : 0, d = (lerp(4.5, 5.0, sp) + 3.6 * tow) * (wide < 1 ? 1.35 : 1); // back and up, to see over a caravan
+            const tow = f.van ? 1 : raceModels[raceModels.length - 1].model.tall || 0, d = (lerp(4.5, 5.0, sp) + 3.6 * tow) * (wide < 1 ? 1.35 : 1); // back and up, to see over a caravan or a tall body
             const px = P.x - c * d, pz = P.z - s * d;
             const gy = clamp(px, 0, 200) === px && clamp(pz, 0, 200) === pz ? worldY(px, pz) : cs.up;
             cam.position.set(px, Math.max(cs.up + 1.72 + 1.5 * tow, gy + 0.75), pz);
