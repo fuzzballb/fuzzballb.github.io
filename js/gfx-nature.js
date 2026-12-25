@@ -6,18 +6,27 @@ const seeGLSL = `{ vec3 cv = uCarPos - cameraPosition; float cl = length(cv); ve
   float r = length(w - cd*t); float hid = uSee * step(t, cl-1.5) * smoothstep(4.6, 2.2, r);
   hid = max(hid, smoothstep(2.2, .7, length(w)));
   float bay = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715)))); if (hid*.93 > bay) discard; }`;
-function foliageHook(mat, { sway = 0, translucent = 0, treeH = 8 } = {}) {
+// Lite: every tree dissolves between its model and its flat card by its own
+// distance. x is where, y half the width of the change, 0 switches it off
+const uLod = { value: new THREE.Vector2(100, 0) };
+const lodGLSL = "float lodAt(vec2 p){ return smoothstep(uLod.x-uLod.y, uLod.x+uLod.y, distance(p, cameraPosition.xz)); }";
+const bayGLSL = "fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715))))";
+function foliageHook(mat, { sway = 0, translucent = 0, treeH = 8, lod = false } = {}) {
     mat.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, { uTime, uCarPos, uSee });
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nuniform float uTime; varying vec3 vSeeP; varying float vHue; ${windGLSL}`)
+        Object.assign(sh.uniforms, { uTime, uCarPos, uSee, uLod });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nuniform float uTime; varying vec3 vSeeP; varying float vHue; ${windGLSL}${lod ? `uniform vec2 uLod; varying float vLod; ${lodGLSL}` : ""}`)
             .replace("#include <project_vertex>", `vec4 wp4 = vec4(transformed,1.);
 #ifdef USE_INSTANCING
 wp4 = instanceMatrix * wp4; vHue = fract(instanceMatrix[3].x*3.17+instanceMatrix[3].z*1.31);
 #endif
 wp4 = modelMatrix * wp4; ${sway ? `wp4.xyz += windAt(wp4.xyz, ${sway.toFixed(3)} * smoothstep(0., ${treeH.toFixed(1)}, position.y));` : ""}
-vSeeP = wp4.xyz; vec4 mvPosition = viewMatrix * wp4; gl_Position = projectionMatrix * mvPosition;`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uCarPos; uniform float uSee; varying vec3 vSeeP; varying float vHue;`)
-            .replace("#include <clipping_planes_fragment>", seeGLSL)
+vSeeP = wp4.xyz; vec4 mvPosition = viewMatrix * wp4; gl_Position = projectionMatrix * mvPosition;
+${lod ? `vLod = 0.;
+#ifdef USE_INSTANCING
+if (uLod.y > 0.) vLod = lodAt(instanceMatrix[3].xz); if (vLod >= 1.) gl_Position = vec4(2.,2.,2.,1.);
+#endif` : ""}`);
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uCarPos; uniform float uSee; varying vec3 vSeeP; varying float vHue;${lod ? " varying float vLod;" : ""}`)
+            .replace("#include <clipping_planes_fragment>", (lod ? `if (vLod > ${bayGLSL}) discard;\n` : "") + seeGLSL)
             .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(.82,.92,.8), vec3(1.2,1.08,.88), vHue);
 #ifdef USE_ALPHATEST
 diffuseColor.a *= 1. + max(0., log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*256.))*.32;
@@ -31,7 +40,7 @@ diffuseColor.a *= 1. + max(0., log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)
   reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.05,1.02,.5) * (back*.4 + wrap*.1) * ${translucent.toFixed(2)}; }
 #endif`);
     };
-    mat.customProgramCacheKey = () => "fol" + sway + "|" + translucent + "|" + treeH;
+    mat.customProgramCacheKey = () => "fol" + sway + "|" + translucent + "|" + treeH + "|" + lod;
     return mat;
 }
 
@@ -225,11 +234,11 @@ function rockGeo(seed) {
 let SPECIES = null, rockSet = null;
 function buildSpecies() {
     const an = Math.min(Q().anis, 8);
-    const leafMat = (tex, sway, h, col = 0xffffff, tr = 1) => {
+    const leafMat = (tex, sway, h, col = 0xffffff, tr = 1, lod = true) => {
         tex.anisotropy = an;
-        return foliageHook(new THREE.MeshStandardMaterial({ map: tex, color: col, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.75 }), { sway, translucent: tr, treeH: h });
+        return foliageHook(new THREE.MeshStandardMaterial({ map: tex, color: col, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.75 }), { sway, translucent: tr, treeH: h, lod });
     };
-    const barkMat = (tex, sway, h, col = 0xffffff) => foliageHook(new THREE.MeshStandardMaterial({ map: tex, color: col, roughness: 0.95 }), { sway, treeH: h });
+    const barkMat = (tex, sway, h, col = 0xffffff, lod = true) => foliageHook(new THREE.MeshStandardMaterial({ map: tex, color: col, roughness: 0.95 }), { sway, treeH: h, lod });
     const bark = barkTex(2, [112, 92, 72]), bBark = barkTex(4, [222, 218, 206], true), pBark = barkTex(6, [168, 108, 70]), palmB = barkTex(9, [150, 128, 100]), cact = barkTex(12, [96, 124, 72]);
     SPECIES = {
         oak: { geos: [broadleaf(1, 7.6, 1.25, 0.3, 300, 1.75), broadleaf(5, 6.4, 1.3, 0.27, 260, 1.65), broadleaf(9, 8.6, 1.1, 0.32, 330, 1.8)], wood: barkMat(bark, 0.05, 9), leaf: leafMat(leafClusterTex(1, [84, 100, 44], 420, 11, 32), 0.1, 9) },
@@ -237,9 +246,9 @@ function buildSpecies() {
         spruce: { geos: [conifer(31, 9.5, 2.1, 25, 0.07, 1), conifer(33, 7.4, 1.8, 21, 0.06, 1), conifer(35, 11.5, 2.3, 28, 0.1, 1)], wood: barkMat(bark, 0.05, 11), leaf: leafMat(boughTex(1, [62, 92, 56], 1), 0.07, 11, 0xffffff, 0.6) },
         pine: { geos: [scotsPine(41, 10.5), scotsPine(43, 9), scotsPine(47, 12)], wood: barkMat(pBark, 0.06, 12), leaf: leafMat(boughTex(5, [84, 112, 70], 1.1), 0.09, 12, 0xffffff, 0.6) },
         palm: { geos: [palm(51, 6.6), palm(53, 5.4), palm(55, 7.6)], wood: barkMat(palmB, 0.1, 8), leaf: leafMat(palmTex(), 0.22, 8) },
-        cactus: { geos: [cactus(61), cactus(63), cactus(65)], wood: barkMat(cact, 0, 8) },
-        dead: { geos: [broadleaf(71, 4.2, 1.3, 0.15, 0, 1), broadleaf(73, 3.4, 1.4, 0.13, 0, 1)].map((g) => ({ wood: g.wood, leaf: null })), wood: barkMat(bark, 0.02, 5, 0xc9b49a) },
-        bush: { geos: [bush(81, 46, 0.85), bush(83, 34, 0.8)], leaf: leafMat(leafClusterTex(7, [104, 126, 56], 340, 11, 30), 0.05, 1.5) },
+        cactus: { geos: [cactus(61), cactus(63), cactus(65)], wood: barkMat(cact, 0, 8, 0xffffff, false) },
+        dead: { geos: [broadleaf(71, 4.2, 1.3, 0.15, 0, 1), broadleaf(73, 3.4, 1.4, 0.13, 0, 1)].map((g) => ({ wood: g.wood, leaf: null })), wood: barkMat(bark, 0.02, 5, 0xc9b49a, false) },
+        bush: { geos: [bush(81, 46, 0.85), bush(83, 34, 0.8)], leaf: leafMat(leafClusterTex(7, [104, 126, 56], 340, 11, 30), 0.05, 1.5, 0xffffff, 1, false) },
     };
     rockSet = {
         geos: [rockGeo(1), rockGeo(2), rockGeo(3), rockGeo(4)],
@@ -290,16 +299,18 @@ function bakeImpostors() {
             S2.remove(grp);
             const mat = new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.3, roughness: 0.9, envMapIntensity: 0.8 });
             mat.onBeforeCompile = (sh) => {
-                Object.assign(sh.uniforms, { uCarPos, uSee });
-                sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP;")
+                Object.assign(sh.uniforms, { uCarPos, uSee, uLod });
+                sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; varying float vLod; uniform vec2 uLod; " + lodGLSL)
                     .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(position.x*.75, .75, .55);")
                     .replace("#include <defaultnormal_vertex>", `vec3 iw = instanceMatrix[3].xyz; vec2 tc = normalize(cameraPosition.xz-iw.xz); vec3 rt3 = vec3(tc.y,0.,-tc.x);
 vec3 transformedNormal = mat3(viewMatrix)*normalize(rt3*objectNormal.x + vec3(0.,objectNormal.y,0.) + vec3(tc.x,0.,tc.y)*objectNormal.z);`)
                     .replace("#include <project_vertex>", `float isc = instanceMatrix[1].y; vHue = fract(iw.x*3.17+iw.z*1.31); vec3 wpp = iw + rt3*position.x*${w.toFixed(3)}*isc*(vHue>.5?1.:-1.) + vec3(0.,position.y*${h.toFixed(3)}*isc,0.);
-vSeeP = wpp; vec4 mvPosition = viewMatrix*vec4(wpp,1.); gl_Position = projectionMatrix*mvPosition;`)
+vSeeP = wpp; vec4 mvPosition = viewMatrix*vec4(wpp,1.); gl_Position = projectionMatrix*mvPosition;
+// the forest outside the map has no models to turn into, so its cards stay
+vLod = 1.; if (uLod.y > 0. && iw.x > 0. && iw.z > 0. && iw.x < ${MAP_SIZE}. && iw.z < ${MAP_SIZE}.) vLod = lodAt(iw.xz); if (vLod <= 0.) gl_Position = vec4(2.,2.,2.,1.);`)
                     .replace("#include <worldpos_vertex>", "vec4 worldPosition = vec4(wpp,1.);");
-                sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; uniform vec3 uCarPos; uniform float uSee;")
-                    .replace("#include <clipping_planes_fragment>", seeGLSL)
+                sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; varying float vLod; uniform vec3 uCarPos; uniform float uSee;")
+                    .replace("#include <clipping_planes_fragment>", `if (vLod <= ${bayGLSL}) discard;\n` + seeGLSL)
                     .replace("#include <map_fragment>", "vec4 im = texture2D(map, vMapUv); diffuseColor = vec4(im.rgb/max(im.a,.25)*mix(vec3(.82,.92,.8), vec3(1.2,1.08,.88), vHue)*1.1, im.a*(1.+max(0.,log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*512.))*.25));");
             };
             mat.customProgramCacheKey = () => "imp" + k + w + h;
@@ -388,22 +399,26 @@ function plantNature() {
         natureGroup.add(inst(impGeo, SPECIES[k].imp[v].mat, list, false, 14));
     }
     for (const [key, c] of cells) {
-        const [cx, cz] = key.split(",").map(Number), near = new THREE.Group(), far = new THREE.Group();
+        const [cx, cz] = key.split(",").map(Number), near = new THREE.Group(), low = new THREE.Group(), far = new THREE.Group();
         for (const [k, list] of c.near) {
             const [kind, v] = k.split(":"), sp = SPECIES[kind], g = sp.geos[v];
             // cacti and dead trees have no far version, so they always show
-            const tgt = sp.imp || kind === "bush" ? near : natureGroup;
+            const tgt = sp.imp ? near : kind === "bush" ? low : natureGroup;
             if (g.wood) {
                 const w = inst(g.wood, sp.wood, list, true, 3);
                 w.userData.trunk = !!g.leaf; // the leaves' shadow is enough on lite
                 tgt.add(w);
             }
-            if (g.leaf) tgt.add(inst(g.leaf, sp.leaf, list, true, 3));
+            if (g.leaf) {
+                const l = inst(g.leaf, sp.leaf, list, true, 3);
+                if (sp.imp) shadowAlways(l);
+                tgt.add(l);
+            }
             if (sp.imp) far.add(inst(impGeo, sp.imp[v].mat, list, false, 10));
         }
         far.visible = false;
-        natureGroup.add(near, far);
-        treeCells.push({ x: (cx + 0.5) * CS, z: (cz + 0.5) * CS, near, far });
+        natureGroup.add(near, low, far);
+        treeCells.push({ x: (cx + 0.5) * CS, z: (cz + 0.5) * CS, near, low, far });
     }
     rockSet.mat.color.setRGB(...look.rockTint);
     rockM.forEach((l, i) => byCell(l).forEach((c) => natureGroup.add(inst(rockSet.geos[i], rockSet.mat, c.map((k) => l[k]), true, 1))));
@@ -413,12 +428,45 @@ function plantNature() {
 function detailNature() {
     if (natureGroup) natureGroup.traverse((m) => m.userData.trunk && (m.castShadow = !Q().lite));
 }
+// Lite: a far tree still throws its real shadow. The leaves are drawn into the
+// shadow map even when the view itself only shows the card
+function shadowAlways(m) {
+    m.userData.full = m.count;
+    m.onBeforeShadow = () => (m.count = m.userData.full);
+    m.onAfterShadow = () => (m.count = m.userData.shown === false ? 0 : m.userData.full);
+}
+const LOD_BAND = 6, HALF_CELL = 20;
 function updateTreeLOD() {
-    const lim = Q().trees * (cam.fov < 40 ? 1.35 : 1);
+    const lite = !!Q().lite, p = cam.position;
+    // the long lens of the overhead camera needs the change further out
+    const lim = Q().trees * (lite ? lerp(1.35, 1, smooth(34, 48, cam.fov)) : cam.fov < 40 ? 1.35 : 1);
+    uLod.value.set(lim, lite ? LOD_BAND : 0);
     for (const c of treeCells) {
-        const far = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) > lim;
-        c.near.visible = !far;
-        c.far.visible = far;
+        const dx = Math.abs(c.x - p.x), dz = Math.abs(c.z - p.z);
+        if (!lite) {
+            const far = Math.hypot(dx, dz) > lim;
+            c.near.visible = c.low.visible = !far;
+            c.far.visible = far;
+            for (const m of c.near.children) {
+                m.visible = true;
+                m.userData.shown = true;
+                if (m.userData.full) m.count = m.userData.full;
+            }
+            continue;
+        }
+        // nearest and furthest corner of the cell decide what it can contain
+        const lo = Math.hypot(Math.max(0, dx - HALF_CELL), Math.max(0, dz - HALF_CELL)), hi = Math.hypot(dx + HALF_CELL, dz + HALF_CELL);
+        const shown = lo < lim + LOD_BAND;
+        c.near.visible = c.low.visible = true;
+        c.far.visible = hi > lim - LOD_BAND;
+        for (const m of c.near.children) {
+            m.userData.shown = shown;
+            if (m.userData.full) {
+                m.count = shown ? m.userData.full : 0;
+                m.visible = shown || Math.hypot(c.x - sun.target.position.x, c.z - sun.target.position.z) < 95; // could its shadow reach the view?
+            }
+            else m.visible = shown;
+        }
     }
 }
 
@@ -426,6 +474,7 @@ function updateTreeLOD() {
 // Each blade tuft is wrapped around the focus point on the GPU and reads
 // the ground height, road edge and dirt patches from the terrain fields.
 const grassU = {
+    tNoise: terrU.tNoise,
     tHeight: { value: null }, uSpan: { value: 60 }, uFocus, uTime, uCarPos, uH: { value: 0.4 }, uDen: { value: 1 }, uC0: { value: new V3() }, uC1: { value: new V3() },
     uFl: { value: 0 }, uWaterY: terrU.uWaterY, tTrack: terrU.tTrack, uLen: terrU.uLen, uHalf: terrU.uHalf, uPatch: { value: 1 }, uRail: { value: -99 },
 };

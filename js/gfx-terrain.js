@@ -2,9 +2,31 @@
 // ── Ground, road surface and water ─────────────────────────────────────
 // The road is painted per pixel from the distance field, so kerbs, lines
 // and tarmac edges stay razor sharp at any distance.
+// Lite looks the noise up in a small texture instead of working it out per pixel
+const noiseTex = (() => {
+    const N = 256, d = new Uint16Array(N * N), fr = (v) => v - Math.floor(v);
+    for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+            let a = fr(x * 123.34), b = fr(y * 456.21);
+            const k = a * (a + 45.32) + b * (b + 45.32);
+            a += k;
+            b += k;
+            d[y * N + x] = THREE.DataUtils.toHalfFloat(fr(a * b));
+        }
+    const t = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.HalfFloatType);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+})();
 const GLSL_NOISE = `
+#ifdef LITE
+uniform sampler2D tNoise;
+float gn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return texture2D(tNoise, (i+f+.5)/256.).r; }
+#else
 float gh(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 float gn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y); }
+#endif
 #ifdef LITE
 float gf(vec2 p){ return gn(p)*.62+gn(p*2.03+17.)*.38; }
 #else
@@ -12,6 +34,7 @@ float gf(vec2 p){ return gn(p)*.5+gn(p*2.03+17.)*.27+gn(p*4.1+31.)*.15+gn(p*8.3+
 #endif
 float patchy(vec2 p){ return smoothstep(.5,.62,gf(p*.045)+(gn(p*.6)-.5)*.13); }`;
 const terrU = {
+    tNoise: { value: noiseTex },
     tAlb: { value: null }, tNrm: { value: null }, tTrack: { value: null }, tSkid: { value: null }, tHeight: { value: null },
     uHalf: { value: 7.5 }, uLen: { value: 300 }, uLay: { value: new THREE.Vector4() }, uTint: { value: new V3() }, uAlt: { value: new V3() },
     uRock: { value: new V3() }, uSnow: { value: 999 }, uWaterY: { value: 0 }, uWet: { value: 0 }, uKerb: { value: new V3() }, uMesa: { value: 0 },
@@ -124,11 +147,19 @@ if (uWet > 0.) roughnessFactor = mix(roughnessFactor*mix(1.,.62,solid), .035, pu
 { vec2 t = (gNrm.xy*2.-1.) * mix(1.1,.35,far) * (1.-pud) * mix(1.,.55,solid); if (pud>0.) t += (vec2(gn(P*9.+uTime*2.),gn(P*9.-uTime*2.))-.5)*.02*pud;
   if (kerb > .5) t += normalize(vec2(1.))*0.;
   vec3 N = normalize(Ng + vec3(t.x,0.,t.y)); normal = normalize((viewMatrix*vec4(N,0.)).xyz); }`)
+        // dry ground hardly mirrors the sky: lite reuses the soft light for its sheen
+        .replace("#include <lights_fragment_maps>", `
+#ifdef LITE
+iblIrradiance += getIBLIrradiance(geometryNormal);
+if (uWet > 0.) radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness); else radiance += iblIrradiance * RECIPROCAL_PI;
+#else
+#include <lights_fragment_maps>
+#endif`)
         .replace("#include <aomap_fragment>", `{ float ao = mix(gNrm.w,1.,far*.6); reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao*mix(.55,1.,max(pud,solid*.6)); }`);
 };
 
 let terrGroup = null, waterMesh = null, trackTex = null, heightTex = null;
-const waterU = { tHeight: { value: null }, tN: { value: null }, uCol: { value: new V3() }, uWaterY: terrU.uWaterY, uTime };
+const waterU = { tNoise: terrU.tNoise, tHeight: { value: null }, tN: { value: null }, uCol: { value: new V3() }, uWaterY: terrU.uWaterY, uTime };
 const waterMat = new THREE.MeshStandardMaterial({ roughness: 0.07, metalness: 0, transparent: true, color: 0xffffff });
 waterMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, waterU);

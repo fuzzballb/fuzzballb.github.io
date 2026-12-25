@@ -9,6 +9,24 @@ function worldSteps() {
         ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); if (weaponsOn) readyBlasts(); renderer.compile(scene, cam); }],
     ];
 }
+// Draws the whole world once behind the loading screen. Otherwise the browser
+// prepares each shader when it first comes into view, and the race stutters
+function warmUp() {
+    const culled = [], hidden = [];
+    scene.traverse((o) => {
+        if (o.frustumCulled && o.isMesh) culled.push(o);
+    });
+    // scenery that is out of sight for now: the train, and trees too far or too near
+    for (const g of [natureGroup, bridgeGroup, sideGroup]) if (g) g.traverse((o) => o.visible || hidden.push(o));
+    for (const o of culled) o.frustumCulled = false;
+    for (const g of hidden) g.visible = true;
+    updateCamera(0.016);
+    renderFrame(scene, cam);
+    for (const o of culled) o.frustumCulled = true;
+    for (const g of hidden) g.visible = false;
+    cutCamera();
+    steady.skip = 40;
+}
 function cycleQuality() {
     const order = ["auto", ...QUALITY.map((_, i) => String(i))];
     qualityPref = order[(order.indexOf(qualityPref) + 1) % order.length];
@@ -80,6 +98,7 @@ function gameLoop(ts) {
         return;
     }
     perf.tick(raw);
+    if (gameState !== STATE.CARSEL) steady.tick(raw);
     if (raw > 0) fpsS = lerp(fpsS, 1 / raw, 0.05);
     handleMenuGamepad();
     if (gameState === STATE.CARSEL) {

@@ -509,7 +509,10 @@ function startLevel(which, mode) {
 function queueWorld(done) {
     queueLoad("Laying the tarmac", () => generateWorld(currentLevel.seed));
     for (const [label, fn] of worldSteps()) queueLoad(label, fn);
-    queueLoad("Rolling out the grid", done);
+    queueLoad("Rolling out the grid", () => {
+        done();
+        warmUp();
+    });
     loadTotal = loadQueue.length;
 }
 

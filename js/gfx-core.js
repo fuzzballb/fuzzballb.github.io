@@ -3,7 +3,7 @@
 const V3 = THREE.Vector3;
 // "lite" also swaps in simpler ground shading, coarser land and fewer shadows
 const QUALITY = [
-    { name: "Very low", scale: 0.6, msaa: 0, ao: false, shadow: 1024, grass: 3500, anis: 2, far: 0.2, trees: 30, lite: true },
+    { name: "Very low", scale: 0.6, msaa: 0, ao: false, shadow: 768, grass: 3500, anis: 2, far: 0.2, trees: 23, lite: true },
     { name: "Low", scale: 0.8, msaa: 0, ao: false, shadow: 1024, grass: 9000, anis: 2, far: 0.35, trees: 45 },
     { name: "Medium", scale: 1, msaa: 2, ao: false, shadow: 2048, grass: 26000, anis: 4, far: 0.7, trees: 75 },
     { name: "High", scale: 1, msaa: 4, ao: true, shadow: 4096, grass: 60000, anis: 8, far: 1, trees: 115 },
@@ -34,6 +34,16 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float g = pow(max(0., dot(fv, normalize(vec3(-.86, .12, .51)))), 5.);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(1.), vec3(1.55, 1.22, .92), g), f); }
 #endif`;
+
+// Only the lite setting uses plain PCF shadows: there they fade in toward the
+// edge of the shadow map instead of starting at a hard line
+{
+    const k = "shadowmap_pars_fragment", end = "return mix( 1.0, shadow, shadowIntensity );";
+    THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace(end, `#if defined( SHADOWMAP_TYPE_PCF )
+vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy ); shadow = mix( 1.0, shadow, smoothstep( 0.0, 0.11, min( rim.x, rim.y ) ) );
+#endif
+${end}`);
+}
 
 const glCanvas = document.getElementById("gl");
 let renderer;
@@ -239,13 +249,50 @@ const finalMat = fsMat(`varying vec2 vUv; uniform sampler2D t, tB, tA; uniform f
       gl_FragColor = vec4(c,1.);
     }`, { t: { value: null }, tB: { value: null }, tA: { value: null }, useAO: { value: 0 }, blur: { value: 0 }, expo: { value: 1 }, time: uTime, sat: { value: 1.1 }, vig: { value: 0.42 }, dim: { value: 1 }, res: { value: new THREE.Vector2(1, 1) }, ctr: { value: new THREE.Vector2(0.5, 0.5) }, lift: { value: new V3(0.0, 0.006, 0.016) } });
 
+// Keeps lite at 60 frames a second: steps the drawing size down as soon as
+// frames come late, and back up only after a good spell. A step up that fails
+// makes it wait longer before the next try, so it settles instead of hunting
+const steady = {
+    steps: [1, 0.9, 0.8, 0.72], i: 0, n: 0, late: 0, good: 0, wait: 4, sinceUp: 1e9, skip: 0,
+    scale() { return this.steps[this.i]; },
+    set(i) {
+        this.i = i;
+        this.n = this.late = this.good = 0;
+        this.skip = 8;
+        sizeTargets();
+    },
+    tick(dt) {
+        if (!Q().lite || document.hidden || dt > 0.25) return;
+        this.sinceUp += dt;
+        if (this.skip > 0) return void this.skip--;
+        this.n++;
+        if (dt > 0.0215) this.late++;
+        if (this.n < 40) return;
+        const late = this.late / this.n;
+        this.good = late < 0.04 ? this.good + this.n / 60 : 0;
+        this.n = this.late = 0;
+        if (late > 0.12 && this.i < this.steps.length - 1) {
+            if (this.sinceUp < 6) this.wait = Math.min(60, this.wait * 2);
+            this.set(this.i + 1);
+        } else if (this.good > this.wait && this.i > 0) {
+            this.sinceUp = 0;
+            this.set(this.i - 1);
+        }
+    },
+};
 function resizeGfx() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2) * Q().scale;
     const W = Math.max(2, window.innerWidth), H = Math.max(2, window.innerHeight);
     const cap = Math.min(1, Math.sqrt((qIdx === QUALITY.length - 1 ? 8.8e6 : 4.4e6) / (W * H * dpr * dpr)));
     renderer.setPixelRatio(dpr * cap);
     renderer.setSize(W, H, false);
-    const w = glCanvas.width, h = glCanvas.height;
+    cam.aspect = W / H;
+    cam.updateProjectionMatrix();
+    sizeTargets();
+}
+// Lite draws the world a little smaller when frames run late; the last pass scales it up
+function sizeTargets() {
+    const k = Q().lite ? steady.scale() : 1, w = Math.max(2, Math.round(glCanvas.width * k)), h = Math.max(2, Math.round(glCanvas.height * k));
     for (const rt of [post.main, post.ao, post.ao2, ...post.mips]) if (rt) rt.dispose();
     const hf = { type: THREE.HalfFloatType, depthBuffer: false };
     post.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: Q().msaa });
@@ -258,8 +305,6 @@ function resizeGfx() {
     for (let i = 1; i <= (Q().lite ? 4 : 6); i++) post.mips.push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), hf));
     post.w = w;
     post.h = h;
-    cam.aspect = W / H;
-    cam.updateProjectionMatrix();
     finalMat.uniforms.res.value.set(w, h);
 }
 function renderFrame(sc, camera, opt = {}) {

@@ -226,5 +226,7 @@ function updateCamera(dt) {
     finalMat.uniforms.blur.value = blur;
     // shadows and grass follow what the lens sees
     const st = racing ? (camMode === 0 ? cs.look : uFocus.value) : P.clone().lerp(cam.position, 0.3);
+    // lite only draws the shadows this camera can see
+    if (Q().lite && racing) rad = camMode === 0 ? 36 : 34;
     aimSun(new V3(st.x, P.y, st.z), rad);
 }
