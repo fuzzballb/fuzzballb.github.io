@@ -80,6 +80,8 @@ function finalizeRace() {
         if (!aDnf && bDnf) return -1;
         return a.time - b.time;
     });
+    const place = sorted.findIndex((r) => r.name === "Player") + 1, was = bestPlace(currentLevel);
+    if (isFinite(sorted[place - 1].time) && raceMode !== "test" && (!was || place < was)) savePref("place_" + trackKey(currentLevel), place);
     champ.lastRacePts = {};
     if (raceMode === 'champ') {
         for (let i = 0; i < sorted.length; i++) {
@@ -99,7 +101,7 @@ function finalizeRace() {
 
 function resetRace() {
     race.lap = 0;
-    race.totalLaps = currentLevel.laps || 3;
+    race.totalLaps = trial() ? Infinity : currentLevel.laps || 3;
     race.lapStartTime = 0;
     race.bestTime = Infinity;
     race.nextCheckpoint = 0;
@@ -116,7 +118,9 @@ function resetRace() {
     wrongWay.show = false;
     playerPathIdx = startLineIdx;
     resetTrain();
+    resetTraffic();
     resetWeapons();
+    resetTrial();
     clearFx();
     startCountdown();
 }
@@ -152,7 +156,7 @@ function nearestRacePathIdxNear(col, row, fromIdx, windowSize) {
         }
     }
     // Lost the thread entirely (>10 tiles off) — re-snap globally
-    if (bestDist > 100) return nearestRacePathIdxTo(col, row);
+    if (bestDist > (pit ? 600 : 100)) return nearestRacePathIdxTo(col, row);
     return best;
 }
 
@@ -264,14 +268,15 @@ function updateCheckpoints() {
                 if (lapTime < race.bestTime)
                     race.bestTime = lapTime;
                 // Track record (persisted per level)
-                const rec = recordOf(currentLevel);
+                const rec = trial() ? 0 : recordOf(currentLevel); // the ghost has its own
+                if (trial()) trialLine(lapTime);
+                else if (race.lap + 1 < race.totalLaps) sfxLap();
                 // test drives of an unfinished track don't count
                 if (lapTime < rec && raceMode !== "test") {
                     savePref(recKey(currentLevel), lapTime);
                     race.newRecord = true;
                 }
                 race.lap++;
-                if (race.lap < race.totalLaps) sfxLap();
                 // Check if player finished the race
                 if (race.lap >= race.totalLaps && !race.finished) {
                     const playerFinished = race.results.find(r => r.name === 'Player');
@@ -291,6 +296,7 @@ function updateCheckpoints() {
                     }
                 }
             }
+            if (trial() && !race.raceStarted) trialLine(0);
             race.raceStarted = true;
             race.lapStartTime = performance.now();
             race.checkpointsPassed = 0;
@@ -322,11 +328,14 @@ function resultsContinue() {
 function standingsContinue() {
     sfxMenuSelect();
     champ.raceIdx++;
-    if (champ.raceIdx >= LEVELS.length) {
+    if (champ.raceIdx >= CUP_RACES) {
+        const place = Object.entries(champ.points).sort((a, b) => b[1] - a[1]).findIndex((e) => e[0] === "Player") + 1 || 4, was = cupBest(champ.cup), shut = !cupOpen(champ.cup + 1);
+        if (!was || place < was) savePref("cup2_" + champ.cup, place);
+        champ.opened = champ.cup + 1 < CUPS.length && shut && cupOpen(champ.cup + 1);
         showDemo();
         gameState = STATE.CHAMPION;
     } else {
-        startLevel(champ.raceIdx, "champ");
+        startLevel(cupLevels(champ.cup)[champ.raceIdx], "champ");
     }
 }
 
@@ -375,10 +384,12 @@ const MENU_PAGES = {
     main: { title: "Super Skidders", items: [
         ["Quick race", null, pickCar("quick")],
         ["Championship", null, pickCar("champ")],
+        ["Time trial", null, pickCar("trial")],
         ["Tracks", null, openPage("tracks")],
         ["Difficulty", () => difficulty().name, () => cycleDifficulty()],
         ["Weapons", () => (weaponsOn ? "On" : "Off"), () => toggleWeapons()],
         ["Caravans", () => (caravansOn ? "On" : "Off"), () => toggleCaravans()],
+        ["Pit stops", () => (pitsOn ? "On" : "Off"), () => togglePits()],
         ["How to play", null, () => (gameState = STATE.HOWTO)],
         ["Graphics", () => qualityName(), () => cycleQuality()],
         ["Sound", () => (audio.soundOn ? "On" : "Off"), () => toggleSound()],
@@ -386,7 +397,7 @@ const MENU_PAGES = {
     tracks: { title: "Tracks", items: [
         ["Random track", null, pickCar("random")],
         ["Track editor", null, () => openEditor()],
-        ["Back", null, openPage("main", 2)],
+        ["Back", null, openPage("main", 3)],
     ] },
 };
 function menuKey(k) {
@@ -403,7 +414,7 @@ function menuKey(k) {
     } else if (k === "Escape") {
         sfxMenuMove();
         if (ui.menuPage === "main") gameState = STATE.TITLE;
-        else openPage("main", 2)();
+        else openPage("main", 3)();
     }
 }
 
@@ -418,10 +429,9 @@ function carSelKey(k) {
     } else if (k === "Enter" || k === " ") {
         sfxMenuSelect();
         if (raceMode === "champ") {
-            champ.raceIdx = 0;
-            champ.points = {};
-            champ.lastRacePts = {};
-            startLevel(0, "champ");
+            // straight to the hardest cup that is open
+            ui.cupIdx = CUPS.findLastIndex((_, i) => cupOpen(i));
+            gameState = STATE.CUPSEL;
         } else if (raceMode === "random") {
             startLevel(
                 Math.floor(Math.random() * LEVELS.length),
@@ -433,6 +443,28 @@ function carSelKey(k) {
     } else if (k === "Escape") {
         sfxMenuMove();
         gameState = STATE.MENU;
+    }
+}
+
+function cupSelKey(k) {
+    const n = CUPS.length;
+    if (k === "ArrowUp" || k === "w" || k === "W" || k === "ArrowLeft") {
+        ui.cupIdx = (ui.cupIdx + n - 1) % n;
+        sfxMenuMove();
+    } else if (k === "ArrowDown" || k === "s" || k === "S" || k === "ArrowRight") {
+        ui.cupIdx = (ui.cupIdx + 1) % n;
+        sfxMenuMove();
+    } else if (k === "Enter" || k === " ") {
+        if (!cupOpen(ui.cupIdx)) {
+            toast("Finish first or second in the " + CUPS[ui.cupIdx - 1].name + " to open this one", 2600);
+            return;
+        }
+        sfxMenuSelect();
+        Object.assign(champ, { cup: ui.cupIdx, raceIdx: 0, points: {}, lastRacePts: {}, opened: false });
+        startLevel(cupLevels(champ.cup)[0], "champ");
+    } else if (k === "Escape") {
+        sfxMenuMove();
+        gameState = STATE.CARSEL;
     }
 }
 
@@ -455,7 +487,7 @@ function trackSelKey(k) {
         sfxMenuSelect();
         const l = allTracks()[ui.trackSelIdx];
         // a home-made track with problems goes back to the drawing board
-        if (trackInfo(l).ok) startLevel(l, "quick");
+        if (trackInfo(l).ok) startLevel(l, trial() ? "trial" : "quick");
         else editTrack(l);
     } else if ((k === "e" || k === "E") && allTracks()[ui.trackSelIdx].custom) {
         sfxMenuSelect();
@@ -503,6 +535,7 @@ function startLevel(which, mode) {
         resetRace();
         gameState = STATE.RACING;
         cutCamera();
+        if (pitsHere() && !pit) toast("No room for a pit lane on this track", 3500);
     });
 }
 

@@ -27,8 +27,9 @@ function resetWeapons() {
     shots.length = mines.length = 0;
     lockOn.on = false;
     clearWrecks();
+    resetPits();
     for (const o of racers()) {
-        o.ammo = weaponsOn ? WEAPONS.map((w) => w.ammo) : null;
+        o.ammo = weaponsOn && !trial() ? WEAPONS.map((w) => w.ammo) : null;
         o.armour = 100;
         o.weapon = 0;
         o.stun = o.wreck = o.grace = o.reload = 0;
@@ -126,14 +127,8 @@ function hitCar(o, damage, by) {
     o.vy *= 0.55;
     if (!o.airborne) launch(o, getTerrainHeight(o.col, o.row, o), 5);
     const dead = o.armour <= 0;
-    if (dead) {
-        o.wreck = WRECK_TIME;
-        o.stun = 0;
-        blowUp(o);
-        sfxExplosion(earshot(o), true);
-        if (o === car) toast(by === car ? "Wrecked by your own weapon" : nice(by.name) + " wrecked you", 2200);
-        else if (by === car) toast("You wrecked " + nice(o.name), 2200);
-    } else {
+    if (dead) wreckCar(o, o === car ? (by === car ? "Wrecked by your own weapon" : nice(by.name) + " wrecked you") : by === car ? "You wrecked " + nice(o.name) : null);
+    else {
         o.stun = STUN_TIME;
         o.grace = STUN_TIME + 0.6;
     }
@@ -142,13 +137,21 @@ function hitCar(o, damage, by) {
         shake(dead ? 1 : 0.7);
     }
 }
+function wreckCar(o, text) {
+    o.wreck = WRECK_TIME;
+    o.stun = 0;
+    blowUp(o);
+    sfxExplosion(earshot(o), true);
+    if (o === car) shake(1);
+    if (text) toast(text, 2200);
+}
 function explode(col, row, y, size) {
     spawnBlast(col, row, y, size);
     sfxExplosion(earshot({ col, row }) * (size > 1 ? 1 : 0.75));
 }
 
 function updateWeapons(dt) {
-    if (!car.ammo || gameState !== STATE.RACING || isCountingDown()) return;
+    if ((!car.ammo && !pit) || gameState !== STATE.RACING || isCountingDown()) return;
     const all = racers();
     for (const o of all) {
         o.reload = Math.max(0, o.reload - dt);
@@ -158,20 +161,21 @@ function updateWeapons(dt) {
             o.wreck -= dt;
             if (Math.random() < dt * 40) spawnBurn(o.col, o.row, altitude(o) + 1.5, 1);
             if (o.wreck <= 0) recover(o);
-        } else if (o.armour < 100) {
+        } else if (o.armour < (pit && !o.ammo ? 55 : 100) && !o.serving) {
             // smokes from the first hit on: thicker and darker the worse it gets
             const bad = 1 - o.armour / 100;
             if (Math.random() < dt * (26 + 34 * bad)) spawnDamageSmoke(o, bad);
         }
         // one of everything back at the start of each new lap
         const lap = o === car ? race.lap : o.lap;
-        if (lap > o.armedLap) {
+        if (o.ammo && lap > o.armedLap) {
             o.armedLap = lap;
             o.ammo = o.ammo.map((a, i) => Math.min(WEAPONS[i].ammo, a + 1));
             if (o === car && lap < race.totalLaps) toast("Rearmed", 1100);
         }
     }
-    for (const ai of aiCars) aiTrigger(ai, dt);
+    if (!car.ammo) return;
+    for (const ai of aiCars) if (!ai.pitting) aiTrigger(ai, dt);
 
     lockOn.on = false;
     for (let i = shots.length - 1; i >= 0; i--) if (!moveShot(shots[i], dt, all)) shots.splice(i, 1);
@@ -217,7 +221,7 @@ function moveShot(m, dt, all) {
         locate(m);
         // hug the road, but sail over dips
         m.y = m.jumpBaseH = Math.max(getTerrainHeight(m.col, m.row, m) + 1.2, m.y - 9 * dt);
-        if (m.age > m.life || Math.abs(m.w) > wallDist - 0.4 || (rail && trainHits(m))) {
+        if (m.age > m.life || barrierAt(m, 0.4).d > 0 || (rail && trainHits(m)) || (motor && shotHitsTraffic(m))) {
             explode(m.col, m.row, m.y, 0.8);
             return false;
         }
@@ -244,7 +248,7 @@ function recover(o) {
     const i = o.pi, p = linePoint(i);
     placeOnGrid(o, { col: p[0], row: p[1], angle: Math.atan2(pathT[i][1], pathT[i][0]), idx: i });
     o.wreck = 0;
-    o.armour = 100;
+    o.armour = pit ? 60 : 100; // patched up; the pits do it properly
     o.grace = 2;
     o.speed = 9;
     o.vx = pathT[i][0] * 9;

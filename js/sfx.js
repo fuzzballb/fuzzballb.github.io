@@ -152,7 +152,7 @@ function initTyres() {
 function setTyres(k, level, fast = 0, vol = 1, pan = 0) {
     const y = tyres[k];
     if (!y) return;
-    const t = audio.ctx.currentTime, wet = currentLevel.look.wet, set = (p, v, tau) => p.setTargetAtTime(v, t, tau);
+    const t = audio.ctx.currentTime, wet = currentLevel.look.wet || looseRoad(), set = (p, v, tau) => p.setTargetAtTime(v, t, tau);
     const push = level * (0.45 + 0.55 * fast) * vol;
     set(y.squeal.g.gain, smooth(0.12, 0.75, level) * push * (wet ? 0.07 : 0.62), level ? 0.045 : 0.07);
     set(y.scrub.g.gain, push * (wet ? 0.7 : 0.42), 0.04);
@@ -176,3 +176,73 @@ function updateTyres(onTrack) {
     const m = cam.matrixWorld.elements, dx = best ? best.col - m[12] : 0, dz = best ? best.row - m[14] : 0;
     setTyres("theirs", best ? best.skid : 0, best ? clamp(best.speed / 25, 0, 1) : 0, best ? (bv / best.skid) * 0.55 : 0, clamp((dx * m[0] + dz * m[2]) / (Math.hypot(dx, dz) + 4), -0.8, 0.8));
 }
+
+// ── The pits ───────────────────────────────────────────────────────────
+// A mechanic in full flight: "ai ai ai ai!" A buzzing throat through three
+// moving resonances, gliding from "ah" to "ee" and falling as he does
+function renderAiAi(ctx) {
+    const sr = ctx.sampleRate, cries = [[0, 0.27, 415], [0.29, 0.27, 440], [0.58, 0.28, 395], [0.88, 0.62, 350]], N = Math.round(sr * 1.6), b = ctx.createBuffer(1, N, sr), o = b.getChannelData(0);
+    const slow = smoother(sr, 7), z = [[0, 0], [0, 0], [0, 0]];
+    let ph = 0, breath = 0, peak = 0, last0 = 0;
+    for (let i = 0; i < N; i++) {
+        const t = i / sr, k = cries.findIndex(([at, len]) => t >= at && t < at + len);
+        let src = 0, u = 1;
+        if (k >= 0) {
+            const [at, len, f0] = cries[k];
+            u = (t - at) / len;
+            const last = k === cries.length - 1;
+            const f = f0 * (1 + 0.16 * Math.sin(Math.min(1, u * 1.5) * Math.PI) - (last ? 0.42 * u * u : 0.1 * u)) * (1 + 0.012 * slow() + 0.018 * Math.sin(t * 40));
+            ph = (ph + f / sr) % 1;
+            // vocal folds: open slowly, snap shut
+            const glot = ph < 0.62 ? Math.sin((ph / 0.62) * Math.PI * 0.5) ** 2 * 2 - 0.8 : -0.8;
+            breath += ((Math.random() * 2 - 1) - breath) * 0.5;
+            src = (glot + breath * 0.18) * Math.min(1, u * 14) * Math.min(1, (1 - u) * (last ? 2.2 : 7));
+        }
+        // lips brighten the sound, or the "ee" would drown in its own hum
+        const lip = src - last0 * 0.93;
+        last0 = src;
+        const g = smooth(0.3, 0.72, u), F = [[lerp(860, 340, g), 95, 1], [lerp(1350, 2350, g), 130, lerp(0.8, 1.5, g)], [lerp(2750, 3150, g), 190, lerp(0.4, 1.1, g)]];
+        let y = 0;
+        F.forEach(([f, bw, amp], q) => {
+            const r = Math.exp((-Math.PI * bw) / sr), c = 2 * r * Math.cos((6.2832 * f) / sr), v = lip * (1 - r) * 2 * Math.sin((6.2832 * f) / sr) + c * z[q][0] - r * r * z[q][1];
+            z[q][1] = z[q][0];
+            z[q][0] = v;
+            y += v * amp;
+        });
+        o[i] = y;
+        peak = Math.max(peak, Math.abs(y));
+    }
+    for (let i = 0; i < N; i++) o[i] = Math.tanh((o[i] / peak) * 1.7) * 0.8;
+    return b;
+}
+// A wheel gun: a rattling burst with an air motor's whine
+function renderGun(ctx) {
+    const sr = ctx.sampleRate, N = Math.round(sr * 0.42), b = ctx.createBuffer(1, N, sr), o = b.getChannelData(0);
+    let ph = 0, lp = 0, hit = 0;
+    for (let i = 0; i < N; i++) {
+        const t = i / sr, up = Math.min(1, t * 16), env = up * Math.min(1, (0.42 - t) * 14), w = Math.random() * 2 - 1;
+        ph += (6.2832 * (480 + 700 * up)) / sr;
+        hit = (hit + 34 / sr) % 1;
+        lp += (w - lp) * 0.35;
+        o[i] = env * (0.22 * Math.sin(ph) + 0.12 * Math.sin(ph * 2.01) + (w - lp) * 0.3 + lp * 1.1 * Math.exp(-hit * 7));
+    }
+    return b;
+}
+const pitSounds = {};
+function readyPitSounds() {
+    if (!audio.ctx) return;
+    pitSounds.ai ||= renderAiAi(audio.ctx);
+    pitSounds.gun ||= renderGun(audio.ctx);
+}
+function playPit(id, vol, rate) {
+    if (!audio.ctx || !audio.sfxGain || vol < 0.03) return;
+    readyPitSounds();
+    const s = audio.ctx.createBufferSource(), g = audio.ctx.createGain();
+    s.buffer = pitSounds[id];
+    s.playbackRate.value = rate;
+    g.gain.value = vol;
+    s.connect(g); g.connect(audio.sfxGain);
+    s.start();
+}
+const sfxAiAi = (vol) => playPit("ai", vol * 1.25, 0.94 + Math.random() * 0.16);
+const sfxWheelGun = (vol) => playPit("gun", vol * 0.4, 0.92 + Math.random() * 0.18);

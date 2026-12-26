@@ -15,7 +15,7 @@ function toggleCaravans() {
 }
 function hitchUp(o, shape) {
     o.van = null;
-    if (!caravansOn) return;
+    if (!caravansOn || (o === car && trial())) return;
     const van = {
         owner: o, isVan: true, reach: (HITCH[shape] || 2.2) / 1.42, wheelRot: 0,
         get wreck() { return o.wreck; }, get grace() { return o.grace; }, get stun() { return o.stun; }, get maxSpeed() { return o.maxSpeed; },
@@ -39,7 +39,7 @@ function straighten(o) {
 }
 // A tonne on the back: a little slower everywhere
 function towing(o) {
-    if (!caravansOn) return;
+    if (!caravansOn || (o === car && trial())) return;
     o.maxSpeed *= 0.95;
     if (o.accel) o.accel *= 0.88;
     if (o.latGrip) o.latGrip *= 0.88;
@@ -51,9 +51,9 @@ function updateVans(dt) {
 }
 // Back over the barrier, if it was pulled across
 function keepInside(v) {
-    const over = Math.abs(v.w) - (wallDist - 0.8);
+    const { d: over, dir: side } = barrierAt(v, 0.8);
     if (over <= 0) return false;
-    const n = racePath.length, p = racePath[v.pi], q = racePath[(v.pi + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, side = Math.sign(v.w);
+    const n = racePath.length, p = racePath[v.pi], q = racePath[(v.pi + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     v.col += ((q[1] - p[1]) / l) * side * over;
     v.row -= ((q[0] - p[0]) / l) * side * over;
     locate(v);

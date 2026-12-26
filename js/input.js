@@ -203,6 +203,9 @@ function uiKey(k) {
         case STATE.TRACKSEL:
             trackSelKey(k);
             break;
+        case STATE.CUPSEL:
+            cupSelKey(k);
+            break;
         case STATE.HOWTO:
             if (k === "Enter" || k === "Escape" || k === " ") {
                 sfxMenuMove();
@@ -386,7 +389,7 @@ function updateRumble(dt) {
     if (speed < 1) return;
 
     const rd = roadDist(car.col, car.row, car);
-    const onTrack = rd < halfW + 0.9;
+    const onTrack = onTarmac(car.col, car.row, car);
     const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row, car).kerb > 0.5;
 
     // Terrain roughness: sample height changes for bumps

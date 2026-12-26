@@ -37,7 +37,7 @@ const BRIDGE_H = 11;
 let checkpoints = [];
 
 // wrecks spread the field out, so weapon races wait longer for stragglers
-const finishWindow = () => (weaponsOn ? 20000 : 10000);
+const finishWindow = () => (weaponsOn || pit ? 20000 : 10000);
 const race = {
     lap: 0, totalLaps: 3, lapStartTime: 0, bestTime: Infinity,
     nextCheckpoint: 0, checkpointsPassed: 0, totalCheckpoints: 0,
@@ -159,7 +159,7 @@ function smoothLoop(v, sigma) {
 }
 
 function buildPath() {
-    racePath = resamplePath(buildSplinePath(currentLevel.pts));
+    racePath = resamplePath(buildSplinePath(layoutPts(currentLevel)));
     const n = racePath.length;
     pathStep = trackLen / n;
     pathT = [];
@@ -218,15 +218,15 @@ function linePoint(i, extra = 0) {
 function buildSDF() {
     const n = racePath.length;
     // kerbs hug every real corner
-    pathKerb = smoothLoop(pathCurv.map((c) => (Math.abs(c) > 0.02 ? 1 : 0)), 3);
+    pathKerb = smoothLoop(pathCurv.map((c, i) => (Math.abs(c) > 0.02 && !currentLevel.look.surf && !byMotorway(racePath[i][0], halfW + 1.5) ? 1 : 0)), 3);
     sdf = new Float32Array(SDF_N * SDF_N * 4);
     const best = new Float32Array(SDF_N * SDF_N).fill(1e9);
-    const R = Math.ceil(SDF_R / SDF_CELL);
+    const reach = Math.ceil(SDF_R / SDF_CELL), wide = Math.ceil((SDF_R + PIT.ext + 3) / SDF_CELL);
     // Coarse seeding every 4th point, then exact projection on the segment
     const own = new Int16Array(SDF_N * SDF_N).fill(-1);
     for (let i = 0; i < n; i++) {
         if (deckAt[i]) continue;
-        const px = racePath[i][0], py = racePath[i][1];
+        const px = racePath[i][0], py = racePath[i][1], R = pit && pitDs(i * pathStep) < PIT.len ? wide : reach;
         const ci = Math.round(px / SDF_CELL), cj = Math.round(py / SDF_CELL);
         for (let y = Math.max(0, cj - R); y <= Math.min(SDF_N - 1, cj + R); y++) {
             const dy = (y + 0.5) * SDF_CELL - py;
@@ -245,7 +245,7 @@ function buildSDF() {
         const o = k * 4;
         if (own[k] < 0) {
             sdf[o] = SDF_R;
-            sdf[o + 1] = 0;
+            sdf[o + 1] = pit ? (pit.s0 + PIT.len + trackLen / 2) % trackLen : 0;
             continue;
         }
         const x = ((k % SDF_N) + 0.5) * SDF_CELL, y = (((k / SDF_N) | 0) + 0.5) * SDF_CELL;
@@ -295,7 +295,7 @@ function projectNear(x, y, i0, win, groundOnly) {
 // Keep a driving thing attached to its own stretch of road
 function locate(o) {
     let p = projectNear(o.col, o.row, o.pi || 0, 9);
-    if (o.pi === undefined || Math.abs(p.w) > wallDist + 5) p = projectNear(o.col, o.row, nearestRacePathIdxTo(o.col, o.row), 4);
+    if (o.pi === undefined || Math.abs(p.w) > wallDist + 5 + pitExt(p.s, p.w)) p = projectNear(o.col, o.row, nearestRacePathIdxTo(o.col, o.row), 4);
     o.pi = p.i;
     o.w = p.w;
     o.s = p.s;
@@ -308,11 +308,16 @@ function locate(o) {
 function roadDist(x, y, o) {
     if (o) return Math.abs(projectNear(x, y, o.pi || 0, 9).w);
     let d = groundDist(x, y);
+    if (pit && d > halfW) {
+        const q = roadInfo(x, y);
+        d = Math.max(halfW, d - pitExt(q.s, q.w));
+    }
     for (const b of bridges) {
         const [cx, cy] = racePath[b.c];
         if (Math.hypot(x - cx, y - cy) < b.half + wallDist + 12) d = Math.min(d, Math.abs(projectNear(x, y, b.c, Math.ceil(b.half / pathStep) + 4).w));
     }
     if (rail) d = Math.min(d, Math.abs(x - rail.x) + wallDist - 4);
+    if (motor) d = Math.min(d, motorDist(x));
     return d;
 }
 function groundDist(x, y) {
@@ -331,7 +336,10 @@ function roadInfo(x, y, o) {
     const k = (iy * SDF_N + ix) * 4;
     return { w: sdf[k], s: sdf[k + 1], kerb: sdf[k + 2] };
 }
-const onTarmac = (x, y, o) => roadDist(x, y, o) < halfW + 0.9;
+function onTarmac(x, y, o) {
+    const q = roadInfo(x, y, o);
+    return (o ? Math.abs(q.w) : roadDist(x, y)) < halfW + 0.9 || onPitTarmac(q.s, q.w) || onMotorway(x, y);
+}
 
 // Every place the road crosses itself: [earlier index, later index, |sin angle|, |cos angle|]
 function findCrossings() {
@@ -357,7 +365,7 @@ function findCrossings() {
 // Long-distance shape of the road: hills, then room made for whatever
 // passes over, under or across it
 function planRoad() {
-    const n = racePath.length, own = currentLevel.custom && heightCurve(pointFracs(currentLevel.pts), currentLevel.pts.map((p) => p[2]));
+    const n = racePath.length, own = currentLevel.pts[0].length > 2 && heightCurve(pointFracs(currentLevel.pts), currentLevel.pts.map((p) => p[2]));
     const keys = currentLevel.hills || [[0, 0]], m = keys.length;
     const nat = racePath.map((p) => naturalElev(p[0], p[1])), mean = nat.reduce((a, b) => a + b, 0) / n;
     let E = new Float32Array(n);
@@ -425,6 +433,7 @@ function planRoad() {
         level(i, E[i], 20, 36);
         ramps.push(i * pathStep);
     }
+    planMotorway(E);
     deckAt = new Uint8Array(n);
     bridges.forEach((b, k) => {
         for (let i = b.a; i !== b.b; i = (i + 1) % n) deckAt[i] = k + 1;
@@ -467,7 +476,7 @@ function buildHeights() {
     // signed height of the banked edge: gentle bends lean too, the limit follows road
     // width, and it eases in and out along the track so cars aren't thrown into the air
     const leanMax = halfW * 1.05;
-    const lean = smoothLoop(pathCurv.map((k) => leanMax * Math.tanh((k * 120) / leanMax)).map((k, i) => (deckNear(i, 26) ? 0 : k)), 14);
+    const lean = smoothLoop(pathCurv.map((k) => leanMax * Math.tanh((k * 120) / leanMax)).map((k, i) => (deckNear(i, 26) || (pit && pitDs(i * pathStep) < PIT.len) || byMotorway(racePath[i][0], wallDist + 6) ? 0 : k)), 14);
     // how far each point is from the next bridge, ahead and behind
     const ahead = new Float32Array(n).fill(99), behind = new Float32Array(n).fill(99);
     for (let i = 0; i < n; i++) if (deckAt[i]) for (let o = 1; o < 60; o++) {
@@ -477,11 +486,12 @@ function buildHeights() {
 
     const N2 = HN * HN;
     const dmin = new Float32Array(N2).fill(1e9), acc = new Float32Array(N2), wsum = new Float32Array(N2);
-    const R = 21, Rc = Math.ceil(R / HCELL);
+    const R0 = 21;
     const splat = (fn) => {
         for (let i = 0; i < n; i++) {
             if (deckAt[i]) continue;
             const [px, py] = racePath[i], [tx, ty] = pathT[i], ends = ahead[i] < 40 || behind[i] < 40;
+            const R = pit && pitDs(i * pathStep) < PIT.len ? R0 + PIT.ext + 3 : R0, Rc = Math.ceil(R / HCELL);
             const cx = Math.round(px / HCELL), cy = Math.round(py / HCELL);
             for (let y = Math.max(0, cy - Rc); y <= Math.min(HN - 1, cy + Rc); y++)
                 for (let x = Math.max(0, cx - Rc); x <= Math.min(HN - 1, cx + Rc); x++) {
@@ -501,7 +511,7 @@ function buildHeights() {
     splat((k, i, dx, dy, d2) => {
         const ex = d2 - dmin[k];
         // crisp on the road, softer out where two legs share a hillside
-        const out = Math.max(0, Math.sqrt(dmin[k]) - halfW - 1), soft = 9 + out * out * 5;
+        const out = pit && dmin[k] > 300 ? 9 : Math.max(0, Math.sqrt(dmin[k]) - halfW - 1), soft = 9 + out * out * 5;
         if (ex > soft * 4.5) return;
         const w = Math.exp(-ex / soft);
         const lat = dx * pathN[i][0] + dy * pathN[i][1];
@@ -520,9 +530,8 @@ function buildHeights() {
                 hGrid[k] = nat;
                 continue;
             }
-            const d = Math.sqrt(dmin[k]);
-            let e = lerp(acc[k] / wsum[k], nat, smooth(halfW + 3, R - 0.5, d));
-            const info = roadInfo(wx, wy);
+            const d = Math.sqrt(dmin[k]), info = roadInfo(wx, wy);
+            let e = lerp(acc[k] / wsum[k], nat, smooth(halfW + 3, R0 - 0.5, d - pitExt(info.s, info.w)));
             if (d < halfW + 0.6)
                 for (const lip of ramps) {
                     let ds = info.s - lip;
@@ -535,6 +544,7 @@ function buildHeights() {
             hGrid[k] = e;
         }
     if (rail) carveRail();
+    if (motor) carveMotorway();
 }
 // Lay the line through the land: cuttings, banks and a hill at each tunnel
 function carveRail() {
@@ -605,11 +615,13 @@ function placeCheckpoints(count) {
     const n = racePath.length;
     for (let c = 0; c < count; c++) {
         let i = Math.round((c / count) * n) % n;
+        // the one before may have been moved past this spot: they must stay in order
+        if (c) i = Math.max(i, checkpoints[c - 1].idx + 12);
         // keep gates off bridges, jumps and the line, where legs overlap
         for (let k = 0; k < 40 && c && !gateOk(i); k++) i = (i + 6) % n;
         checkpoints.push({
             idx: i, col: racePath[i][0], row: racePath[i][1],
-            nx: pathN[i][0], ny: pathN[i][1], dPos: wallDist, dNeg: wallDist,
+            nx: pathN[i][0], ny: pathN[i][1], dPos: wallDist + pitExt(i * pathStep, 1), dNeg: wallDist + pitExt(i * pathStep, -1),
         });
     }
     race.totalCheckpoints = checkpoints.length;
@@ -636,7 +648,9 @@ function generateWorld(seed) {
     buildPath();
     buildRacingLine();
     planRoad();
+    placePit();
     buildSDF();
     buildHeights();
     placeCheckpoints(12);
+    resetTraffic();
 }

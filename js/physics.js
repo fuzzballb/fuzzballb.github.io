@@ -29,8 +29,10 @@ function placeOnGrid(obj, slot) {
     obj.prevH = obj.fh = undefined;
     obj.fv = 0;
     obj.wheelRot = 0;
+    obj.draft = obj.wake = obj.passing = 0;
     obj.skidL = obj.skidR = null;
     obj.pi = slot.idx;
+    obj.pitting = obj.push = 0;
     locate(obj);
     straighten(obj);
 }
@@ -51,8 +53,6 @@ function airClearance(o) {
 const altitude = (o) => (o.airborne ? o.jumpBaseH + o.airHeight : getTerrainHeight(o.col, o.row, o));
 
 function updateCar(dt) {
-    car.prevCol = car.col;
-    car.prevRow = car.row;
     pollGamepad();
     const flying = airClearance(car) > 0.25;
     const onTrack = onTarmac(car.col, car.row, car);
@@ -74,7 +74,10 @@ function updateCar(dt) {
     const roll = Math.min(1, Math.abs(car.speed) / 3) * Math.sign(car.speed || 1);
     car.handbrake = keys.has(" ") || gamepadState.handbrake || touch.hand;
     const hb = car.handbrake && !flying && car.speed > 4;
-    car.angle += car.steer * car.turnSpeed * turnMul * dt * roll * (flying ? 0.2 : 1) * (hb ? 1.25 : 1);
+    // the throttle and brake of the last step are close enough here; the handbrake swings the tail instead
+    const under = hb ? 0 : understeer(car, car.throttle, car.braking);
+    car.angle += car.steer * car.turnSpeed * turnMul * dt * roll * (flying ? 0.2 : 1) * (hb ? 1.25 : 1) * (1 - under);
+    car.push = flying ? 0 : under * Math.abs(car.steer);
 
     // ── throttle and brakes
     let gas = keys.has("ArrowUp") || keys.has("w") || touch.gas ? 1 : 0;
@@ -90,15 +93,18 @@ function updateCar(dt) {
     car.throttle = gas;
     car.braking = brk > 0 && car.speed > 0.5 ? brk : 0;
     if (!flying) {
-        if (brk > 0) car.speed -= car.brake * brk * dt * (car.speed > 0 ? 1 : 0.45);
+        const bite = inPitLane(car) ? 1 : traction(); // the pit lane is always swept
+        if (brk > 0) car.speed -= car.brake * bite * brk * dt * (car.speed > 0 ? 1 : 0.45);
         else if (gas > 0) {
             // engine runs out of breath near the top end
-            const head = 1.15 * (1 - Math.pow(sf, 6));
-            car.speed += car.accel * gas * head * dt * (car.speed < 0 ? 1.8 : 1);
+            const head = 1.15 * (1 - Math.pow(sf / towTop(car), 6)) * (1 + (towPull(car) - 1) * sf) * power(car);
+            car.speed += car.accel * lerp(bite, 1, sf) * gas * head * dt * (car.speed < 0 ? 1.8 : 1);
         } else car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), car.friction * dt);
         if (hb) car.speed -= car.speed * 0.55 * dt;
     }
-    const top = onTrack || flying ? car.maxSpeed : car.maxSpeed * 0.5;
+    // in the box the brake holds the car instead of backing it out
+    if (brk > 0 && car.speed < 0 && inPitLane(car) && inBox(car)) car.speed = 0;
+    const top = (onTrack || flying ? car.maxSpeed * towTop(car) : car.maxSpeed * 0.5) * power(car);
     if (car.speed > top) car.speed += (top - car.speed) * Math.min(1, _tuneBounce.offDrag * dt);
     car.speed = Math.max(-car.maxSpeed * 0.3, car.speed);
 
@@ -108,13 +114,17 @@ function updateCar(dt) {
         const h1 = getTerrainHeight(car.col + Math.cos(car.angle) * 0.6, car.row + Math.sin(car.angle) * 0.6, car);
         car.speed -= clamp(h1 - h0, -0.4, 0.4) * 16 * dt;
     }
-    slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? 0.24 : 1), flying, onTrack);
+    guideIn(dt);
+    slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? Math.max(0.12, 0.24 * tyreGrip(car)) : tyreGrip(car)), flying, onTrack);
     if (car.slip > 3 && !flying) car.speed *= 1 - Math.min(0.5, car.slip * 0.02) * dt * (hb ? 1.5 : 3);
 
     hitBarrier(car, dt, true);
     updateVertical(car, dt, car.gravity, true);
     tyreEffects(car, dt, onTrack, hb);
     updateCheckpoints();
+    // only now: a shove from another car between two steps must count as moving too
+    car.prevCol = car.col;
+    car.prevRow = car.row;
 }
 
 // The heading sets the wanted velocity; the real one catches up at the
@@ -135,18 +145,21 @@ function slide(o, dt, grip, flying, onTrack) {
 
 // Crash barriers: glance off and keep going instead of bouncing back
 function hitBarrier(o, dt, isPlayer) {
-    const lim = wallDist - 0.85;
-    const d = Math.abs(o.w);
+    const { d, dir } = barrierAt(o, 0.85);
     o.scrape = Math.max(0, (o.scrape || 0) - dt * 5);
-    if (d <= lim) return;
+    if (d <= 0) return;
+    // off the track but still on the motorway: that has barriers of its own
+    const mw = motor && !o.deck && motorWall(o, 0.85), swap = mw && mw.d < d;
+    if (swap && mw.d <= 0) return;
     // straight out from its own road, whatever else passes above or below
     const c = racePath[o.pi], q = racePath[(o.pi + 1) % racePath.length], l = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
-    const nx = (-(q[1] - c[1]) / l) * Math.sign(o.w), ny = ((q[0] - c[0]) / l) * Math.sign(o.w);
-    o.col -= nx * (d - lim);
-    o.row -= ny * (d - lim);
+    const nx = swap ? mw.nx : (-(q[1] - c[1]) / l) * dir, ny = swap ? 0 : ((q[0] - c[0]) / l) * dir, over = swap ? mw.d : d;
+    o.col -= nx * over;
+    o.row -= ny * over;
     const vn = o.vx * nx + o.vy * ny;
     if (vn <= 0) return;
     const v0 = Math.hypot(o.vx, o.vy);
+    crash(o, vn);
     o.vx -= nx * vn * 1.28;
     o.vy -= ny * vn * 1.28;
     const keep = Math.max(0.35, 1 - (vn / (v0 + 0.01)) * 0.75);
@@ -229,7 +242,7 @@ function tyreEffects(o, dt, onTrack, hb) {
     const flying = airClearance(o) > 0.1;
     const launchSpin = o.throttle > 0.6 && o.speed > 0.5 && o.speed < 6;
     const lock = o.braking > 0.6 && o.speed > 9;
-    const level = flying ? 0 : Math.max(smooth(2.2, 6, o.slip), hb && o.speed > 5 ? 0.8 : 0, launchSpin ? 0.55 : 0, lock ? 0.4 : 0);
+    const level = flying ? 0 : Math.max(smooth(2.2, 6, o.slip), hb && o.speed > 5 ? 0.8 : 0, launchSpin ? 0.55 : 0, lock ? 0.4 : 0, smooth(0.1, 0.4, o.push || 0) * 0.6);
     o.skid = level;
     if (level < 0.05 || !onTrack) {
         o.skidL = o.skidR = null;
@@ -252,18 +265,21 @@ function tyreEffects(o, dt, onTrack, hb) {
         }
         if (level > 0.25 && Math.random() < dt * 46 * level) spawnSmoke(Math.random() < 0.5 ? L : R, getTerrainHeight(o.col, o.row, o), level, o.vx, o.vy);
     }
-    if (!onTrack && !flying && Math.abs(o.speed) > 5 && Math.random() < dt * 34)
+    const loose = looseRoad();
+    if (!flying && Math.abs(o.speed) > 5 && Math.random() < dt * (onTrack ? (loose && !o.deck ? 9 + 26 * level : 0) : 34))
         spawnDust(o.col - Math.cos(o.angle), o.row - Math.sin(o.angle), getTerrainHeight(o.col, o.row, o), 1, currentLevel.look.dust);
 }
 
 // ── Difficulty: how quick the rivals are, and how long they hold fire ──
 const DIFFICULTY = [
-    { id: "easy", name: "Easy", pace: 0.84, calm: 2.4 },
-    { id: "normal", name: "Normal", pace: 0.92, calm: 1.5 },
-    { id: "hard", name: "Hard", pace: 1, calm: 1 },
+    { id: "veryeasy", name: "Very easy", pace: 0.74, calm: 4, tow: 0.3 },
+    { id: "easy", name: "Easy", pace: 0.84, calm: 2.4, tow: 0.6 },
+    { id: "normal", name: "Normal", pace: 0.92, calm: 1.5, tow: 0.8 },
+    { id: "hard", name: "Hard", pace: 1, calm: 1, tow: 1 },
+    { id: "veryhard", name: "Very hard", pace: 1.1, calm: 0.65, tow: 1.2 },
 ];
 let diffIdx = DIFFICULTY.findIndex((d) => d.id === loadPref("difficulty", "hard"));
-if (diffIdx < 0) diffIdx = 2;
+if (diffIdx < 0) diffIdx = DIFFICULTY.findIndex((d) => d.id === "hard");
 const difficulty = () => DIFFICULTY[diffIdx];
 function cycleDifficulty() {
     diffIdx = (diffIdx + 1) % DIFFICULTY.length;
@@ -278,7 +294,7 @@ function initAICars(demo = false) {
     let roster = AI_POOL.filter((d) => demo || d.colors.top !== playerTop);
     const rot = Math.max(0, trackIndex()) % roster.length;
     roster = roster.slice(rot).concat(roster.slice(0, rot));
-    const count = demo ? 4 : 3;
+    const count = demo ? 4 : trial() ? 0 : 3;
     const pace = currentLevel.aiSpeed || 14, k = demo ? 1 : difficulty().pace;
     for (let i = 0; i < count; i++) {
         const drv = roster[i % roster.length];
@@ -301,8 +317,6 @@ function updateAICars(dt) {
     const n = racePath.length;
     const racing = gameState === STATE.RACING;
     for (const ai of aiCars) {
-        ai.prevCol = ai.col;
-        ai.prevRow = ai.row;
         ai.pathIdx = nearestRacePathIdxNear(ai.col, ai.row, ai.pathIdx, 14);
         const flying = airClearance(ai) > 0.25;
 
@@ -321,49 +335,58 @@ function updateAICars(dt) {
                 if (fwd < 3.4 && Math.abs(lat) < 1.1 && o.speed < ai.speed) boxed = 0.9;
             }
         }
+        const grip = Math.sqrt(ai.latGrip * tyreGrip(ai) * ((currentLevel.gripMul || 1) + (currentLevel.look.surf === 1 ? 0.17 : 0))), hunt = ai.pitting ? null : huntTow(ai, field, grip, dt);
+        const dodge = dodgeTraffic(ai);
+        if (hunt !== null) want = hunt;
+        if (dodge) want = dodge.lane;
         // most mines get spotted in time
         for (const m of mines) {
             const dx = m.col - ai.col, dy = m.row - ai.row, fwd = dx * c + dy * s, lat = -dx * s + dy * c;
             if (m.seen && fwd > 0 && fwd < 13 && Math.abs(lat) < 1.9) want = ai.lane + (lat > 0 ? -2.6 : 2.6);
         }
-        ai.lane += (clamp(want, -3.2, 3.2) - ai.lane) * Math.min(1, dt * 1.8);
+        const reach = dodge ? 12 : hunt === null ? 3.2 : 6;
+        ai.lane += (clamp(want, -reach, reach) - ai.lane) * Math.min(1, dt * (dodge ? 3.4 : hunt === null && Math.abs(ai.lane) < 3.2 ? 1.8 : 2.6)); // back on line quickly for the corner
 
         // ── steer at a point down the racing line
         const look = Math.round((3.2 + ai.speed * 0.26) / pathStep);
-        const t = linePoint(ai.pathIdx + look, ai.lane);
+        const stop = pitDrive(ai, dt), t = stop && stop.p ? stop.p : linePoint(ai.pathIdx + look, ai.lane);
         const diff = angDiff(Math.atan2(t[1] - ai.row, t[0] - ai.col) - ai.angle);
-        const turn = clamp(diff * 5.5, -2.9, 2.9);
+        const turn = stop && stop.hold ? 0 : clamp(diff * 5.5, -2.9, 2.9);
         if (!flying) ai.angle += turn * dt * Math.min(1, ai.speed / 3);
         ai.steer = lerp(ai.steer, clamp(turn / 2.2, -1, 1), Math.min(1, dt * 10));
 
         // ── brake for what's coming
-        let v = ai.maxSpeed;
-        const g = Math.sqrt(ai.latGrip * (currentLevel.gripMul || 1));
-        for (let k = 0; k < 44; k += 4) {
-            const cap = lineSpeed[(ai.pathIdx + k) % n] * g;
-            v = Math.min(v, Math.sqrt(cap * cap + 2 * 17 * Math.max(0, k * pathStep - 1.5)));
+        let v = ai.maxSpeed * towTop(ai);
+        // quicker than hard: brake earlier, or they sail over a crest into the corner behind it
+        const early = 1.5 + Math.max(0, difficulty().pace - 1) * 75;
+        for (let k = 0; k < 44 / traction() + early / pathStep; k += 4) {
+            const cap = lineSpeed[(ai.pathIdx + k) % n] * grip;
+            v = Math.min(v, Math.sqrt(cap * cap + 2 * 17 * traction() * Math.max(0, k * pathStep - early)));
         }
         // gentle rubber band keeps the pack together
         if (racing && race.raceStarted) {
             const gap = progressOf(ai.pathIdx, ai.lap) - progressOf(playerPathIdx, race.lap);
             v *= 1 - clamp(gap * 0.22, -0.045, 0.06);
         }
-        v *= boxed;
+        v = Math.min(v * boxed, ai.maxSpeed * power(ai));
+        if (dodge) v = Math.min(v, dodge.v);
+        if (stop) v = stop.hold ? 0 : Math.min(v, stop.v);
         if (dazed(ai)) v = ai.wreck > 0 ? 0 : ai.speed * 0.9;
         const dv = v - ai.speed;
         ai.braking = dv < -1.5 ? 1 : 0;
         ai.throttle = dv > 0 ? 1 : 0;
-        if (!flying) ai.speed += clamp(dv * 4, -24, ai.speed < 6 ? 15 : 11) * dt;
+        const bite = ai.pitting ? 1 : traction();
+        if (!flying) ai.speed += clamp(dv * (stop ? 14 : 4), -24 * bite, (ai.speed < 6 ? 15 : 11 * towPull(ai)) * lerp(bite, 1, Math.min(1, ai.speed / ai.maxSpeed))) * dt;
         ai.speed = Math.max(0, ai.speed);
 
         const onTrack = onTarmac(ai.col, ai.row, ai);
-        slide(ai, dt, ai.grip, flying, onTrack);
+        slide(ai, dt, ai.grip * tyreGrip(ai), flying, onTrack);
         hitBarrier(ai, dt, false);
         updateVertical(ai, dt, 30, false);
         tyreEffects(ai, dt, onTrack, false);
 
         // stuck against something: put it back on the line
-        ai.stuck = ai.speed < 1.5 && !dazed(ai) ? (ai.stuck || 0) + dt : 0;
+        ai.stuck = ai.speed < 1.5 && !dazed(ai) && !(stop && inPitLane(ai)) ? (ai.stuck || 0) + dt : 0;
         if (ai.stuck > 3) {
             const p = linePoint(ai.pathIdx + 4), i = (ai.pathIdx + 4) % n;
             ai.col = p[0];
@@ -396,6 +419,8 @@ function updateAICars(dt) {
                 ai.crossedStart = true;
             }
         }
+        ai.prevCol = ai.col;
+        ai.prevRow = ai.row;
     }
 }
 
@@ -422,6 +447,8 @@ function resolveCollisions() {
                     b.row += ny * pen * 0.5;
                     const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
                     if (rel <= 0) continue;
+                    crash(a, rel * 0.7);
+                    crash(b, rel * 0.7);
                     const imp = rel * 0.62;
                     for (const [o, sgn, off] of [[a, -1, oa], [b, 1, ob]]) {
                         o.vx += nx * imp * sgn;
@@ -455,6 +482,7 @@ const trainLen = () => TRAIN.count * (TRAIN.wagon + TRAIN.gap);
 const trainHead = () => rail.y0 + TRAIN.at;
 function resetTrain() {
     if (!rail) return;
+    if (trial()) return void (TRAIN.at = 0); // waits out of sight
     if (rail.jump < 0) {
         TRAIN.at = 60;
         return;
@@ -477,6 +505,7 @@ function trainHits(o) {
 // Missed the jump: back to the run-up with enough speed to try again
 function knockBack(o) {
     const h = altitude(o);
+    crash(o, 16);
     spawnSparks(o.col, o.row, h + 1, 14, 0, TRAIN.speed);
     if (o === car) {
         sfxThud(1);
@@ -504,6 +533,7 @@ function simulate(dt) {
     if (gameState === STATE.RACING) updateRumble(dt);
 }
 function step(dt) {
+    if (!isCountingDown()) updateDrafts(dt);
     if (gameState === STATE.RACING) {
         updateCountdown();
         if (race.firstFinishTime > 0 && !race.finished && performance.now() - race.firstFinishTime >= finishWindow()) finalizeRace();
@@ -520,7 +550,9 @@ function step(dt) {
     } else updateAICars(dt);
     if (!isCountingDown()) updateVans(dt);
     resolveCollisions();
-    moveTrain(dt);
+    if (!(trial() && gameState === STATE.RACING)) moveTrain(dt);
+    moveTraffic(dt);
+    updatePits(dt);
     updateWeapons(dt);
 }
 // After the flag the player's car is driven round by itself

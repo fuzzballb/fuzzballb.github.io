@@ -12,6 +12,9 @@ function tracksideMaterials() {
     g.putImageData(im, 0, 0);
     const std = (o) => new THREE.MeshStandardMaterial(o);
     TS.rail = std({ map: canvasTex(cv, { repeat: true }), roughness: 0.42, metalness: 0.72, side: THREE.DoubleSide });
+    TS.wood = std({ map: TS.rail.map, color: 0x8a5f38, roughness: 0.9, side: THREE.DoubleSide });
+    TS.jersey = std({ color: 0xb4b0a6, roughness: 0.92, side: THREE.DoubleSide });
+    TS.straw = std({ color: 0xc9a045, roughness: 1 });
     TS.post = std({ color: 0x6d6a63, roughness: 0.6, metalness: 0.5 });
     TS.tyre = std({ color: 0xffffff, roughness: 0.85 });
     TS.steel = std({ color: 0x9a9da2, roughness: 0.4, metalness: 0.85 });
@@ -121,15 +124,18 @@ function buildTrackside() {
 
     // ── guard rails: a W-beam that follows the wall line exactly
     // room for a barrier here? Bridges have their own; the railway gets a gap
-    const clearOf = (i, x, z, slack) => !deckAt[i % n] && groundDist(x, z) > wallDist - slack && (!rail || Math.abs(x - rail.x) > 3.9);
-    const posts = [], tyres = [], tyreCols = [], boards = [];
-    const prof = [[0, 0.32], [0.045, 0.36], [0.05, 0.41], [0, 0.47], [0.05, 0.53], [0.045, 0.58], [0, 0.62]];
+    const clearOf = (i, x, z, slack) => !deckAt[i % n] && groundDist(x, z) > wallDist - slack && (!rail || Math.abs(x - rail.x) > 3.9) && !byMotorway(x, wallDist - motor?.half - 0.4);
+    // the pit lane brings its own walls
+    const atPit = (i, side) => pit && side === pit.side && pitDs(i * pathStep) < PIT.len;
+    const posts = [], bales = [], tyres = [], tyreCols = [], boards = [];
+    const wall = currentLevel.look.wall, straw = wall === "wood";
+    const prof = wall === "concrete" ? [[0.2, -0.1], [0.2, 0.08], [0.09, 0.26], [0.04, 0.72], [-0.14, 0.72], [-0.2, -0.1]] : straw ? [[0.02, 0.26], [0.05, 0.27], [0.05, 0.62], [0.02, 0.63]] : [[0, 0.32], [0.045, 0.36], [0.05, 0.41], [0, 0.47], [0.05, 0.53], [0.045, 0.58], [0, 0.62]];
     for (const side of [1, -1]) {
         let run = [], runIdx = [];
         const flush = () => {
             if (run.length > 3) {
-                add(stripGeo(run, 0.22), mat.rail);
-                for (let k = 1; k < run.length; k += 3) {
+                add(stripGeo(run, 0.22), wall === "concrete" ? mat.jersey : straw ? mat.wood : mat.rail);
+                if (wall !== "concrete") for (let k = 1; k < run.length; k += 3) {
                     const [x, , z] = run[k][0];
                     posts.push(tf(x + pathN[runIdx[k] % n][0] * side * 0.05, worldY(x, z) + 0.2, z + pathN[runIdx[k] % n][1] * side * 0.05, -Math.atan2(pathT[runIdx[k] % n][1], pathT[runIdx[k] % n][0])));
                 }
@@ -140,7 +146,7 @@ function buildTrackside() {
         let last = null;
         for (let i = 0; i <= n; i += 2) {
             const [x, z] = at(i, side * wallDist);
-            const ok = clearOf(i, x, z, 0.12) && x > 1 && z > 1 && x < 199 && z < 199;
+            const ok = clearOf(i, x, z, 0.12) && !atPit(i, side) && x > 1 && z > 1 && x < 199 && z < 199;
             if (!ok) {
                 flush();
                 last = null;
@@ -158,12 +164,16 @@ function buildTrackside() {
         for (let i = 0; i < n; i++) {
             const k = pathCurv[i], outside = -Math.sign(k) === side;
             const [x, z] = at(i, side * (wallDist - 0.32));
-            if (!clearOf(i, x, z, 0.45)) continue;
+            if (!clearOf(i, x, z, 0.45) || atPit(i, side)) continue;
             if (outside && Math.abs(k) > 0.03 && ramps.every((l) => Math.abs(l / pathStep - i) > 14)) {
                 acc += pathStep * (1 + Math.abs(k) * wallDist);
-                while (acc > 0.52) {
-                    acc -= 0.52;
+                while (acc > (straw ? 1.05 : 0.52)) {
+                    acc -= straw ? 1.05 : 0.52;
                     const y = worldY(x, z), band = Math.floor(i / 7) % 2;
+                    if (straw) {
+                        for (let h = 0; h < 2; h++) bales.push(tf(x, y + 0.17 + h * 0.35, z, -Math.atan2(pathT[i][1], pathT[i][0]) + (r() - 0.5) * 0.25));
+                        continue;
+                    }
                     for (let h = 0; h < 3; h++) {
                         tyres.push(tf(x + (r() - 0.5) * 0.05, y + 0.09 + h * 0.175, z + (r() - 0.5) * 0.05, r() * 6));
                         tyreCols.push(new THREE.Color().setRGB(...(h === 1 ? (band ? [0.55, 0.03, 0.03] : [0.7, 0.7, 0.68]) : [0.022, 0.022, 0.024])));
@@ -173,7 +183,8 @@ function buildTrackside() {
         }
     }
     const pg = new THREE.BoxGeometry(0.07, 0.95, 0.09);
-    instances(pg, mat.post, posts);
+    instances(pg, straw ? mat.wood : mat.post, posts);
+    instances(new THREE.BoxGeometry(0.98, 0.35, 0.46), mat.straw, bales);
     instances(new THREE.TorusGeometry(0.17, 0.088, 8, 14).rotateX(Math.PI / 2), mat.tyre, tyres, tyreCols);
 
     // ── adverts on frames behind the rail
@@ -202,7 +213,7 @@ function buildTrackside() {
 
     // ── start gantry with the race lights
     const cp = checkpoints[0], gx = cp.col, gz = cp.row, ga = -Math.atan2(pathT[cp.idx][1], pathT[cp.idx][0]);
-    const gantry = new THREE.Group(), sp = wallDist + 0.55, H = 4.3;
+    const gantry = new THREE.Group(), sp = wallDist + 0.55, H = 4.3, reach = (s) => s * (sp + pitExt(cp.idx * pathStep, s));
     const y0 = worldY(gx, gz), tr = [];
     const truss = (a, b, w) => {
         const A = new V3(...a), d = new V3(...b).sub(A), L = d.length(), k = Math.round(L / 0.7), up = Math.abs(d.y) > L * 0.7;
@@ -212,12 +223,12 @@ function buildTrackside() {
         for (let i = 0; i < k; i++) for (const [m, o] of [[0, 1], [1, 3], [3, 2], [2, 0]]) tr.push(tubeBetween(P(c[i % 2 ? m : o], i / k), P(c[i % 2 ? o : m], (i + 1) / k), 0.016, 4));
     };
     for (const s of [1, -1]) {
-        const [px, pz] = at(cp.idx, s * sp), dy = worldY(px, pz) - y0;
-        truss([0, dy - 0.2, s * sp], [0, H + 0.25, s * sp], 0.17);
-        gantry.add(mesh(new THREE.BoxGeometry(0.9, 0.35, 0.9).translate(0, dy + 0.05, s * sp), mat.concrete));
+        const q = reach(s), [px, pz] = at(cp.idx, q), dy = worldY(px, pz) - y0;
+        truss([0, dy - 0.2, q], [0, H + 0.25, q], 0.17);
+        gantry.add(mesh(new THREE.BoxGeometry(0.9, 0.35, 0.9).translate(0, dy + 0.05, q), mat.concrete));
         keepClear.push([px, pz, 2.2]);
     }
-    truss([0, H, -sp], [0, H, sp], 0.2);
+    truss([0, H, reach(-1)], [0, H, reach(1)], 0.2);
     gantry.add(mesh(THREE.mergeGeometries(tr), mat.steel));
     const bc = makeCanvas(2048, 160), b = bc.getContext("2d");
     b.fillStyle = "#b3161b";
@@ -231,7 +242,7 @@ function buildTrackside() {
     b.textAlign = "center";
     b.textBaseline = "middle";
     for (const [t, x] of [["START / FINISH", 380], ["SUPER SKIDDERS", 1024], [currentLevel.name, 1668]]) b.fillText(t, x, 86, 600);
-    const bm = new THREE.MeshStandardMaterial({ map: canvasTex(bc), roughness: 0.6 });
+    const bm = new THREE.MeshStandardMaterial({ map: canvasTex(bc, { once: true }), roughness: 0.6 });
     for (const s of [1, -1]) {
         const q = mesh(new THREE.PlaneGeometry(sp * 1.9, sp * 0.148).rotateY((s * Math.PI) / 2), bm);
         q.position.set(s * 0.24, H + 0.05, 0);
@@ -321,6 +332,7 @@ function buildTrackside() {
             person(x, y, z, -Math.atan2(cz - z, cx - x) + (r() - 0.5) * 0.6);
         }
     }
+    buildRoadside({ at, add, instances, tf, G });
     instances(TS.person || (TS.person = personGeo()), mat.crowd, people, shirts);
 
     // ── checkpoint flags: turn gold once you've passed them

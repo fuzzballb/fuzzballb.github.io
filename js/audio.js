@@ -225,6 +225,7 @@ function scheduleMusic() {
         gameState === STATE.MENU ||
         gameState === STATE.CARSEL ||
         gameState === STATE.TRACKSEL ||
+        gameState === STATE.CUPSEL ||
         gameState === STATE.HOWTO ||
         gameState === STATE.STANDINGS ||
         gameState === STATE.CHAMPION;
@@ -318,7 +319,7 @@ function updateEngineSound(dt) {
 
     // Terrain sound response
     const rd = roadDist(car.col, car.row, car);
-    const onTrack = rd < halfW + 0.9;
+    const onTrack = onTarmac(car.col, car.row, car);
     const onCurb = rd > halfW && rd < halfW + 0.9 && roadInfo(car.col, car.row, car).kerb > 0.5;
     const t = audio.ctx.currentTime;
     const speedFactor = speed / car.maxSpeed;

@@ -938,7 +938,7 @@ function buildRaceCars() {
     });
     // cars for the demo grid never include the player's
     const t = CAR_TYPES[ui.carSelIdx];
-    if (gameState === STATE.LOADING && aiCars.length === 3) raceModels.push({ obj: car, model: getModel(t.shape, t.colors, t.num, t.num ?? 5), player: true });
+    if (gameState === STATE.LOADING && aiCars.length === (trial() ? 0 : 3)) raceModels.push({ obj: car, model: getModel(t.shape, t.colors, t.num, t.num ?? 5), player: true });
     for (const m of raceModels) {
         scene.add(m.model.root);
         m.model.st = { pitch: 0, roll: 0, heave: 0, vh: 0, lastV: 0, nx: 0, nz: 0 };
@@ -946,8 +946,10 @@ function buildRaceCars() {
         if (m.model.headM) m.model.headM.emissiveIntensity = on ? 9 : 0.5;
         m.model.tailBase = on ? 1.6 : 0.25;
     }
-    if (weaponsOn) for (const m of raceModels) m.model.wreck ||= buildWreck(m.model);
+    dressPits(raceModels.map((m) => m.obj));
+    if (weaponsOn || pit) for (const m of raceModels) m.model.wreck ||= buildWreck(m.model);
     buildVans(raceModels.map((m) => m.obj));
+    readyGhost();
     // two real beams, one per headlamp, for every car
     for (const l of carLights) l.removeFromParent();
     carLights.length = 0;
@@ -967,7 +969,8 @@ function poseCar(o, mo, dt) {
     const c = Math.cos(o.angle), s = Math.sin(o.angle), st = mo.st;
     const e = 0.85, hAt = (x, z) => getTerrainHeight(x, z, o), h = hAt(o.col, o.row);
     const y = (o.airborne ? o.jumpBaseH + o.airHeight : h) * HS;
-    mo.root.position.set(o.col, y, o.row);
+    st.jack = lerp(st.jack || 0, o.serving && o.jack ? 0.09 : 0, Math.min(1, dt * 12));
+    mo.root.position.set(o.col, y + st.jack, o.row);
     mo.root.rotation.y = -o.angle;
     // slope under the car, held steady while flying
     let pitch = Math.atan(((hAt(o.col + c * e, o.row + s * e) - hAt(o.col - c * e, o.row - s * e)) * HS) / (2 * e));
@@ -992,7 +995,7 @@ function poseCar(o, mo, dt) {
     }
     st.vh += (-st.heave * 190 - st.vh * 15) * Math.min(dt, 0.02);
     st.heave = clamp(st.heave + st.vh * Math.min(dt, 0.02), -0.09, 0.07);
-    const buzz = o.speed > 3 && roadDist(o.col, o.row) > halfW ? Math.sin(uTime.value * 61 + o.col) * 0.012 : 0;
+    const buzz = o.speed > 3 && !onTarmac(o.col, o.row, o) ? Math.sin(uTime.value * 61 + o.col) * 0.012 : 0;
     mo.body.rotation.set(st.roll, 0, st.pitch);
     mo.body.position.y = st.heave + buzz;
     o.wheelRot = (o.wheelRot || 0) + ((o.speed / (mo.r * M)) * dt);

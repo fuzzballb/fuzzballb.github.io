@@ -48,22 +48,27 @@ const SCREENS = {
     [STATE.CARSEL]: () => {
         const t = CAR_TYPES[ui.carSelIdx], s = t.stats, bar = (n, v) => `<span>${n}</span><i><i style="width:${(clamp(v, 0.06, 1) * 100).toFixed(0)}%"></i></i>`;
         return `<div class="garage"></div><div class="top"><h2>Choose your car</h2></div><button class="arrow l" data-k="ArrowLeft" aria-label="Previous car">◀</button><button class="arrow r" data-k="ArrowRight" aria-label="Next car">▶</button>
-<div class="spec"><h2>${esc(nice(t.name))}</h2><p class="sub">${esc(t.desc)}</p><div class="bars">${bar("Speed", (s.maxSpeed - 19) / 10)}${bar("Acceleration", (s.accel - 12) / 14)}${bar("Grip", (s.grip - 4) / 11)}${bar("Turn-in", (s.turnSpeed - 1.6) / 1.6)}</div><p class="sub">${t.cylinders} cylinders</p><button class="go" data-k="Enter">${raceMode === "champ" ? "Start championship" : raceMode === "random" ? "Race" : "Choose track"}</button></div>
+<div class="spec"><h2>${esc(nice(t.name))}</h2><p class="sub">${esc(t.desc)}</p><div class="bars">${bar("Speed", (s.maxSpeed - 19) / 10)}${bar("Acceleration", (s.accel - 12) / 14)}${bar("Grip", (s.grip - 4) / 11)}${bar("Turn-in", (s.turnSpeed - 1.6) / 1.6)}</div><p class="sub">${t.cylinders} cylinders</p><button class="go" data-k="Enter">${raceMode === "champ" ? "Choose cup" : raceMode === "random" ? "Race" : "Choose track"}</button></div>
 <p class="hint foot"><span><kbd>← →</kbd> browse</span><span><kbd>Esc</kbd> back</span><span>Drop your own car files here to add them</span></p>`;
     },
-    [STATE.TRACKSEL]: () => `<div class="wall full"><div><h2>Choose a track</h2><div class="tracks">${allTracks().map((l, i) => {
-        const r = recordOf(l), q = trackInfo(l);
-        return `<button data-i="${i}" class="${i === ui.trackSelIdx ? "sel" : ""}">${layoutSvg(l)}<strong>${trackName(l)}</strong><em><span>${q.ok ? l.desc : "Needs fixing first"}</span>${l.custom ? `<span class="ed" data-e="${i}">Edit</span>` : ""}</em><em><span>${l.laps} laps, ${(q.len * 1.5 / 1000).toFixed(2)} km</span><span>${isFinite(r) ? formatTime(r) : ""}</span></em></button>`;
-    }).join("")}</div>${keysHint(["Arrows", "choose"], ["Enter", "race"], ...(customTracks.length ? [["E", "edit your own"]] : []), ["Esc", "back"])}</div></div>`,
-    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Shift</dt><dd>Fire, with weapons switched on (or F, or Enter)</dd><dt>1 to 5</dt><dd>Choose a weapon (or Q and E)</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera, X to fire, LB to choose</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Pigs grip surprisingly well. Weapons restock a little every lap, and a wreck costs you a few seconds.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
-    [STATE.PAUSED]: () => `<div class="wall pause"><h2>Paused</h2>${list(["Resume", "Restart race", raceMode === "test" ? "Back to the editor" : "Quit to menu"], ui.pauseIdx)}</div>`,
+    [STATE.TRACKSEL]: () => `<div class="wall full"><div><h2>${trial() ? "Time trial" : "Choose a track"}</h2><div class="tracks">${allTracks().map((l, i) => {
+        const r = trial() ? ghostTime(l) : recordOf(l), q = trackInfo(l);
+        const head = i % CUP_RACES === 0 && i <= LEVELS.length ? `<h3>${i < LEVELS.length ? CUPS[i / CUP_RACES].name : "Your own"}</h3>` : "";
+        return `${head}<button data-i="${i}" class="${i === ui.trackSelIdx ? "sel" : ""}">${layoutSvg(l)}<strong>${trackName(l)}</strong><em><span>${q.ok ? l.desc : "Needs fixing first"}</span>${l.custom ? `<span class="ed" data-e="${i}">Edit</span>` : ""}</em><em><span>${trial() ? "" : l.laps + " laps, "}${(q.len * 1.5 / 1000).toFixed(2)} km</span><span>${isFinite(r) ? (trial() ? lapFmt : formatTime)(r) : ""}</span></em></button>`;
+    }).join("")}</div>${keysHint(["Arrows", "choose"], ["Enter", trial() ? "drive" : "race"], ...(customTracks.length ? [["E", "edit your own"]] : []), ["Esc", "back"])}</div></div>`,
+    [STATE.CUPSEL]: () => `<div class="wall"><h2>Championship</h2><div class="cupsel"><div class="list cups">${CUPS.map((c, i) => {
+        const b = cupBest(i);
+        return `<button data-i="${i}" class="${i === ui.cupIdx ? "sel" : ""}${cupOpen(i) ? "" : " shut"}">${c.name} <small>${cupOpen(i) ? (b ? "Best: " + ordinal(b) : "Open") : "Locked"}</small></button>`;
+    }).join("")}</div><div class="cupinfo"><p class="sub">${CUPS[ui.cupIdx].desc}. ${cupOpen(ui.cupIdx) ? "" : "Finish first or second in the " + CUPS[ui.cupIdx - 1].name + " to open it."}</p><div class="courses">${cupLevels(ui.cupIdx).map((l) => `<div>${layoutSvg(l)}<span>${trackName(l)}</span><b class="p${bestPlace(l)}">${bestPlace(l) ? "Best: " + ordinal(bestPlace(l)) : "Not finished yet"}</b></div>`).join("")}</div></div></div>${keysHint(["↑ ↓", "choose"], ["Enter", "race"], ["Esc", "back"])}</div>`,
+    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Shift</dt><dd>Fire, with weapons switched on (or F, or Enter)</dd><dt>1 to 5</dt><dd>Choose a weapon (or Q and E)</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera, X to fire, LB to choose</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Tuck in behind another car for a tow, then swing out and pass. Pigs grip surprisingly well. Weapons restock a little every lap, and a wreck costs you a few seconds.</p><p class="sub">With pit stops on, fuel, tyres and armour run down. Take the lane beside the start, stop in the box marked YOU and wait for the gauges. Lift off near your box and the car is guided in. Brake in time, or your lollipop man goes flying.</p><p class="sub">In a time trial you drive alone, lap after lap, against a ghost of your best lap on that track.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
+    [STATE.PAUSED]: () => `<div class="wall pause"><h2>Paused</h2>${list(["Resume", trial() ? "Start again" : "Restart race", raceMode === "test" ? "Back to the editor" : "Quit to menu"], ui.pauseIdx)}</div>`,
     [STATE.STANDINGS]: () => {
-        const e = Object.entries(champ.points).sort((a, b) => b[1] - a[1]), last = champ.raceIdx + 1 >= LEVELS.length;
-        return `<div class="wall"><h2>Standings</h2><p class="sub">After race ${champ.raceIdx + 1} of ${LEVELS.length}</p><table>${e.map(([n, p], i) => `<tr class="${n === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${championColorOf(n)}"></i>${nameOf(n)}</td><td class="n">+${champ.lastRacePts[n] || 0}</td><td class="n"><b>${p}</b></td></tr>`).join("")}</table><div class="list"><button class="sel" data-k="Enter">${last ? "Final result" : "Next: " + nice(LEVELS[champ.raceIdx + 1].name)}</button></div></div>`;
+        const e = Object.entries(champ.points).sort((a, b) => b[1] - a[1]), last = champ.raceIdx + 1 >= CUP_RACES;
+        return `<div class="wall"><h2>Standings</h2><p class="sub">${CUPS[champ.cup].name}, after race ${champ.raceIdx + 1} of ${CUP_RACES}</p><table>${e.map(([n, p], i) => `<tr class="${n === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${championColorOf(n)}"></i>${nameOf(n)}</td><td class="n">+${champ.lastRacePts[n] || 0}</td><td class="n"><b>${p}</b></td></tr>`).join("")}</table><div class="list"><button class="sel" data-k="Enter">${last ? "Final result" : "Next: " + nice(cupLevels(champ.cup)[champ.raceIdx + 1].name)}</button></div></div>`;
     },
     [STATE.CHAMPION]: () => {
         const e = Object.entries(champ.points).sort((a, b) => b[1] - a[1]), w = e.length ? e[0][0] : "Player", me = w === "Player";
-        return `<div class="wall"><div class="logo" style="font-size:clamp(3em,7vw,6.6em)">${me ? "Champion" : nameOf(w) + "<span>takes the title</span>"}</div><div class="kerb"></div><p class="sub">${me ? "Six tracks, and nobody could catch you." : "You finished " + ordinal(e.findIndex((x) => x[0] === "Player") + 1) + ". There's always next season."}</p><table>${e.map(([n, p], i) => `<tr class="${n === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${championColorOf(n)}"></i>${nameOf(n)}</td><td class="n"><b>${p}</b></td></tr>`).join("")}</table><div class="list"><button class="sel" data-k="Enter">Back to title</button></div></div>`;
+        return `<div class="wall"><div class="logo" style="font-size:clamp(3em,7vw,6.6em)">${me ? "Champion" : nameOf(w) + "<span>takes the title</span>"}</div><div class="kerb"></div><p class="sub">${CUPS[champ.cup].name}. ${me ? "Three tracks, and nobody could catch you." : "You finished " + ordinal(e.findIndex((x) => x[0] === "Player") + 1) + ". There's always next season."}${champ.opened ? ` <b>The ${CUPS[champ.cup + 1].name} is now open.</b>` : ""}</p><table>${e.map(([n, p], i) => `<tr class="${n === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${championColorOf(n)}"></i>${nameOf(n)}</td><td class="n"><b>${p}</b></td></tr>`).join("")}</table><div class="list"><button class="sel" data-k="Enter">Back to title</button></div></div>`;
     },
     [STATE.RACING]: () => {
         const done = race.results.some((r) => r.name === "Player");
@@ -94,6 +99,7 @@ $("menu").addEventListener("click", (e) => {
     if (b && b.dataset.i !== undefined) {
         const i = +b.dataset.i;
         if (gameState === STATE.MENU) ui.menuIdx = i;
+        else if (gameState === STATE.CUPSEL) ui.cupIdx = i;
         else if (gameState === STATE.PAUSED) ui.pauseIdx = i;
         else if (gameState === STATE.TRACKSEL) ui.trackSelIdx = i;
         return uiKey("Enter");
@@ -105,6 +111,7 @@ $("menu").addEventListener("pointermove", (e) => {
     if (!b || (!e.movementX && !e.movementY)) return;
     const i = +b.dataset.i;
     if (gameState === STATE.MENU) ui.menuIdx = i;
+    else if (gameState === STATE.CUPSEL) ui.cupIdx = i;
     else if (gameState === STATE.PAUSED) ui.pauseIdx = i;
     else if (gameState === STATE.TRACKSEL) ui.trackSelIdx = i;
 });
@@ -143,6 +150,13 @@ function buildMap() {
     g.strokeStyle = "rgba(243,240,231,.92)";
     g.lineWidth = 9;
     g.stroke();
+    if (pit) {
+        g.beginPath();
+        for (let ds = 0; ds <= PIT.len; ds += 3) g.lineTo(...mapT(...pitPoint(ds, pitLine(ds, 0, false) + 2.5 * pitEase(ds))));
+        g.strokeStyle = "#ffb22e";
+        g.lineWidth = 4;
+        g.stroke();
+    }
     const [x, y] = mapT(...racePath[0]), [nx, ny] = pathN[0];
     g.strokeStyle = "#c4231d";
     g.lineWidth = 6;
@@ -154,6 +168,7 @@ function buildMap() {
 function drawHud() {
     const on = gameState === STATE.RACING;
     if ($("hud").hidden === on) $("hud").hidden = !on;
+    if (!on) drawGauges();
     const tc = on && touch.active && !race.finished;
     if ($("touch").hidden === tc) $("touch").hidden = !tc;
     if (!on) {
@@ -165,14 +180,22 @@ function drawHud() {
     put("hPos", String(race.playerPos));
     put("hOf", o.slice(String(race.playerPos).length));
     $("hPos").parentNode.classList.toggle("first", race.playerPos === 1);
-    put("hLap", Math.min(race.lap + 1, race.totalLaps) + "/" + race.totalLaps);
-    put("hTime", formatTime(race.raceStarted && !done ? now - race.lapStartTime : 0));
-    put("hBest", race.bestTime < Infinity ? formatTime(race.bestTime) : "-");
-    const rec = recordOf(currentLevel);
-    put("hRec", isFinite(rec) ? formatTime(rec) : "-");
+    const solo = trial(), fmt = solo ? lapFmt : formatTime;
+    document.body.classList.toggle("solo", solo);
+    put("hLap", solo ? String(race.lap + 1) : Math.min(race.lap + 1, race.totalLaps) + "/" + race.totalLaps);
+    put("hTime", fmt(race.raceStarted && !done ? now - race.lapStartTime : 0));
+    put("hBestT", solo ? "This run" : "Best");
+    put("hRecT", solo ? "Ghost" : "Record");
+    put("hBest", race.bestTime < Infinity ? fmt(race.bestTime) : "-");
+    const rec = solo ? (ghost ? ghost.time : Infinity) : recordOf(currentLevel);
+    put("hRec", isFinite(rec) ? fmt(rec) : "-");
+    const gap = solo && ghostRun && ghostGap !== null ? ghostGap : null;
+    put("hGap", gap === null ? "" : (gap < 0 ? "−" : "+") + Math.abs(gap).toFixed(2));
+    $("hGap").classList.toggle("up", gap !== null && gap < 0);
     put("hSpd", String(Math.round(Math.hypot(car.vx, car.vy) * KMH)));
     $("hBar").style.transform = `scaleX(${clamp(Math.abs(car.speed) / car.maxSpeed, 0, 1).toFixed(3)})`;
     drawArms();
+    drawGauges();
     const all = [{ n: "Player", p: progressOf(playerPathIdx, race.lap), c: PLAYER_COLORS.top }, ...aiCars.map((a) => ({ n: a.name, p: progressOf(a.pathIdx, a.lap), c: a.colors.top }))];
     for (const a of all) {
         const f = race.results.findIndex((r) => r.name === a.n);
@@ -198,10 +221,11 @@ function drawHud() {
         g.stroke();
     };
     for (const a of aiCars) dot(a, a.colors.top, 8.5);
+    if (solo && [...ghostModels.values()].some((m) => m.root.visible)) dot(ghostCar, "rgba(200,228,255,.75)", 8.5);
     dot(car, PLAYER_COLORS.top, 11);
     // centre messages
     let mid = "";
-    if (isCountingDown()) mid = `<b>${countdown.lights ? 4 - countdown.lights : ""}</b>${countdown.lights ? "" : `<b>${trackName(currentLevel)}</b><p>${raceMode === "champ" ? `Race ${champ.raceIdx + 1} of ${LEVELS.length}, ` : ""}${race.totalLaps} laps</p>`}`;
+    if (isCountingDown()) mid = `<b>${countdown.lights ? 4 - countdown.lights : ""}</b>${countdown.lights ? "" : `<b>${trackName(currentLevel)}</b><p>${raceMode === "champ" ? `Race ${champ.raceIdx + 1} of ${LEVELS.length}, ` : ""}${solo ? (ghost ? "Beat " + lapFmt(ghost.time) : "Time trial") : race.totalLaps + " laps"}</p>`}`;
     else if (countdown.active && countdown.go) mid = '<b class="go">Go!</b>';
     else if (!race.finished && !done && race.firstFinishTime > 0) mid = `<p>Finish within</p><b class="warn">${Math.max(0, (finishWindow() - now + race.firstFinishTime) / 1000).toFixed(1)}</b>`;
     else if (wrongWay.show && !done && !race.finished) mid = '<b class="warn">Wrong way</b>';

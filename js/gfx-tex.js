@@ -218,8 +218,9 @@ function buildGroundArrays() {
     };
     return { alb: mk(A, true), nrm: mk(B, false) };
 }
-function canvasTex(cv, { repeat = false, srgb = true, aniso = 8 } = {}) {
+function canvasTex(cv, { repeat = false, srgb = true, aniso = 8, once = false } = {}) {
     const t = new THREE.CanvasTexture(cv);
+    t.userData.once = once; // goes with the world it was painted for, see disposeTree
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = aniso;

@@ -2,11 +2,12 @@
 // ── Loop, loading and boot ─────────────────────────────────────────────
 function worldSteps() {
     return [
-        ["Shaping the land", () => { mapBg = null; applySky(currentLevel.look); buildTerrain(); }],
+        ["Shaping the land", () => { mapBg = null; applySky(currentLevel.look); buildTerrain(); buildCity(); }],
         ["Putting up the barriers", buildTrackside],
+        ["Opening the pit lane", buildPits],
         ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
-        ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); if (weaponsOn) readyBlasts(); renderer.compile(scene, cam); }],
+        ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); if (weaponsOn || pit) readyBlasts(); if (pit) readyPitSounds(); renderer.compile(scene, cam); }],
     ];
 }
 // Draws the whole world once behind the loading screen. Otherwise the browser
@@ -17,7 +18,7 @@ function warmUp() {
         if (o.frustumCulled && o.isMesh) culled.push(o);
     });
     // scenery that is out of sight for now: the train, and trees too far or too near
-    for (const g of [natureGroup, bridgeGroup, sideGroup]) if (g) g.traverse((o) => o.visible || hidden.push(o));
+    for (const g of [natureGroup, bridgeGroup, sideGroup, cityGroup]) if (g) g.traverse((o) => o.visible || hidden.push(o));
     for (const o of culled) o.frustumCulled = false;
     for (const g of hidden) g.visible = true;
     updateCamera(0.016);
@@ -107,7 +108,10 @@ function gameLoop(ts) {
         renderShowroom(dt);
     } else {
         const paused = gameState === STATE.PAUSED;
-        if (!paused) simulate(dt);
+        if (!paused) {
+            simulate(dt);
+            updateTrial();
+        }
         renderWorld(paused ? 0 : dt);
     }
     drawMenus();
@@ -125,11 +129,16 @@ function renderWorld(dt) {
         if (m.obj === car) m.model.body.visible = true;
     }
     poseVans(dt || 1e-4);
+    posePits();
+    poseGhost(dt);
     flushSkids();
     if (dt || cs.cut) updateCamera(dt || 0.016);
     updateWeaponsView();
     updateWrecks(dt * PACE);
     updateFx(dt);
+    drawAir(dt);
+    drawSnow();
+    drawTraffic();
     updateTreeLOD();
     updateTrackside();
     updateBridges(dt);

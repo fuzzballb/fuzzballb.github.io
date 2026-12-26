@@ -82,12 +82,12 @@ const uSee = { value: 0 }; // fade foliage between camera and car
 // ── Sky ────────────────────────────────────────────────────────────────
 const skyU = {
     sunDir: { value: new V3() }, sunCol: { value: new THREE.Color() }, zen: { value: new THREE.Color() },
-    hor: { value: new THREE.Color() }, cover: { value: 0.4 }, time: uTime, forEnv: { value: 0 },
+    hor: { value: new THREE.Color() }, cover: { value: 0.4 }, time: uTime, forEnv: { value: 0 }, stars: { value: 0 },
 };
 const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: skyU,
     vertexShader: `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }`,
-    fragmentShader: `varying vec3 vD; uniform vec3 sunDir, sunCol, zen, hor; uniform float cover, time, forEnv;
+    fragmentShader: `varying vec3 vD; uniform vec3 sunDir, sunCol, zen, hor; uniform float cover, time, forEnv, stars;
     float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
     float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
     float fbm(vec2 p, int n){
@@ -102,6 +102,10 @@ const skyMat = new THREE.ShaderMaterial({
       c += sunCol * (pow(max(mu,0.), 6.) * .16 + pow(max(mu,0.), 40.) * .3) * (.45 + low);
       c = mix(c, hor * mix(vec3(1.), vec3(1.55,1.22,.92), pow(max(0., dot(d, normalize(vec3(-.86,.12,.51)))), 5.)), exp(-y * 22.));
       float trans = 1.;
+      if (stars > 0. && d.y > 0.) { // one star at most in each little patch of sky
+        vec3 q = d*140., id = floor(q); float h = h21(id.xy+id.z*17.3), k = h21(id.yz+id.x*7.7);
+        float s = smoothstep(.34, .05, length(fract(q)-.5)) * step(.985, h) * (.25+k*k*1.6); c += vec3(.8+.2*k,.88,1.05)*s*stars*smoothstep(0.,.25,d.y)*(.8+.2*sin(time*3.+h*900.));
+      }
       if (d.y > .015) {
         vec2 p = d.xz / (d.y + .09) * .85 + time * .003;
         float warp = fbm(p * .7 + 3., 4);
@@ -120,7 +124,8 @@ const skyMat = new THREE.ShaderMaterial({
         c = mix(c, amb * .8 + sunCol * .5, ci * (1. - vis));
       }
       float disc = smoothstep(.99975, .99992, mu);
-      c += sunCol * trans * (disc * mix(60., 0., forEnv) + pow(max(mu,0.), 900.) * 2.5);
+      if (stars > 0.) c += sunCol * trans * (smoothstep(.99935, .9995, mu) * (.75+.5*vn(d.xy*90.)) * mix(3.2, 0., forEnv) + pow(max(mu,0.), 500.) * .35);
+      else c += sunCol * trans * (disc * mix(60., 0., forEnv) + pow(max(mu,0.), 900.) * 2.5);
       if (d.y < 0.) c = mix(c, hor * .32, forEnv * smoothstep(0., -.25, d.y));
       gl_FragColor = vec4(c, 1.);
     }`,
@@ -143,6 +148,7 @@ function applySky(look) {
     skyU.zen.value.setRGB(...look.zenith);
     skyU.hor.value.setRGB(...look.horizon);
     skyU.cover.value = look.cloud;
+    skyU.stars.value = look.stars || 0;
     sun.color.setRGB(...look.sun);
     sun.intensity = look.sunI;
     sun.userData.dir = dir;
@@ -363,6 +369,8 @@ const disposeTree = (o) => {
     o.traverse((m) => {
         if (m.geometry && !m.geometry.userData.keep) m.geometry.dispose();
         if (m.isInstancedMesh) m.dispose();
+        // painted for this world only
+        if (m.material && m.material.map && m.material.map.userData.once) m.material.map.dispose();
     });
     if (o.parent) o.parent.remove(o);
 };

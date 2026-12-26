@@ -4,12 +4,15 @@
 // distance round the lap, so it stays put while the road is edited:
 // pts [x, y, height], first one on the finish line; jumps [x, y]; flips
 // [x, y] of crossings where the earlier leg goes over; rail {x, jumpY}.
-const THEMES = [[1976, "Summer meadow"], [8311, "Seaside"], [4242, "Red desert"], [7007, "Alps"], [5150, "Misty pines"], [9099, "Sunset"]];
+const THEMES = [[1976, "Summer meadow"], [8311, "Seaside"], [4242, "Red desert"], [7007, "Alps"], [5150, "Misty pines"], [9099, "Sunset"], [2201, "Night city"], [3303, "Snow"], [6066, "Outskirts"], [7707, "Off-road"]];
 const PT_MIN = 4, PT_MAX = 80, H_MIN = 5, H_MAX = 45;
 let customTracks = []; // playable levels made from the stored data
 const allTracks = () => LEVELS.concat(customTracks);
 const trackIndex = () => allTracks().indexOf(currentLevel);
-const recKey = (l) => "rec3_" + (l.custom ? l.id + "_" + l.hash : l.seed);
+const trackKey = (l) => (l.custom ? l.id + "_" + l.hash : l.seed + (l.rev || "")); // rev: the layout has changed
+const recKey = (l) => (pitsOn ? "pit_" : "rec3_") + trackKey(l);
+// Best finishing place on a track in any race with rivals, or 0
+const bestPlace = (l) => clamp(Math.round(+loadPref("place_" + trackKey(l), "0")) || 0, 0, 4);
 
 const num = (v, a, b, d) => (typeof v === "number" && isFinite(v) ? clamp(v, a, b) : d);
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -27,7 +30,7 @@ function cleanTrack(t) {
         look: THEMES.some((q) => q[0] === t.look) ? t.look : THEMES[0][0],
         seed: Math.round(num(t.seed, 1, 999999, 1976)),
         width: num(t.width, 5, 8, 6.5), laps: Math.round(num(t.laps, 1, 9, 3)),
-        pace: num(t.pace, 12, 18, 14), grip: num(t.grip, 0.8, 1, 1),
+        pace: num(t.pace, 12, 18, 14), grip: num(t.grip, 0.4, 1, 1),
         pts, jumps: some(t.jumps), flips: some(t.flips),
         rail: t.rail && isFinite(t.rail.x) ? { x: round1(clamp(+t.rail.x, 20, 180)), jumpY: typeof t.rail.jumpY === "number" ? num(t.rail.jumpY, 0, MAP_SIZE, 100) : null } : null,
     };
@@ -55,8 +58,8 @@ function dataFrom(level) {
     });
     const plan = planOf(level), at = (i) => plan.pts[i];
     return cleanTrack({
-        name: nice(level.name).slice(0, 13) + " copy", look: level.seed, seed: level.seed, width: level.trackWidth, laps: level.laps, pace: level.aiSpeed, grip: level.gripMul,
-        pts: level.pts.map((p, i) => [p[0], p[1], h[i]]), jumps: level.ramp ? [at(Math.round(level.ramp * plan.pts.length))] : [], flips: [],
+        name: nice(level.name).slice(0, 13) + " copy", look: level.world, seed: level.seed, width: level.trackWidth, laps: level.laps, pace: level.aiSpeed, grip: level.gripMul,
+        pts: layoutPts(level).map((p, i) => [p[0], p[1], h[i]]), jumps: level.jumps || (level.ramp ? [at(Math.round(level.ramp * plan.pts.length))] : []), flips: [],
         rail: plan.rail && { x: plan.rail.x, jumpY: plan.rail.jump < 0 ? null : at(plan.rail.jump)[1] },
     });
 }
@@ -86,7 +89,9 @@ function heightCurve(ts, hs) {
 
 // ── planning without touching the world that's on screen ──
 function withTrack(level, fn) {
-    const keep = [currentLevel, noise, halfW, wallDist, racePath, pathT, pathN, pathCurv, pathElev, pathStep, trackLen, bridges, ramps, rail, deckAt];
+    const lane = pit;
+    pit = null;
+    const keep = [currentLevel, noise, halfW, wallDist, racePath, pathT, pathN, pathCurv, pathElev, pathStep, trackLen, bridges, ramps, rail, deckAt, motor];
     try {
         currentLevel = level;
         noise = createNoise(level.seed);
@@ -95,7 +100,8 @@ function withTrack(level, fn) {
         buildPath();
         return fn();
     } finally {
-        [currentLevel, noise, halfW, wallDist, racePath, pathT, pathN, pathCurv, pathElev, pathStep, trackLen, bridges, ramps, rail, deckAt] = keep;
+        pit = lane;
+        [currentLevel, noise, halfW, wallDist, racePath, pathT, pathN, pathCurv, pathElev, pathStep, trackLen, bridges, ramps, rail, deckAt, motor] = keep;
     }
 }
 // A loop far too big or small to plan: just enough to draw it and say so
@@ -215,6 +221,7 @@ function checkTrack(cross) {
         else if (lips.some((j, q) => q < k && apart(i, j) < 45)) say(true, i, "Two jumps are too close together.");
         else if (i * S < 14 || (n - i) * S < 34) say(true, i, "This jump is too close to the start.");
     });
+    checkMotorway(say, apart);
     // start
     const grid = [...Array(Math.ceil(26 / S)).keys()].map((o) => (o - Math.round(16 / S) + n) % n);
     if (grid.some((i) => bridges.some((b) => Math.hypot(racePath[i][0] - racePath[b.c][0], racePath[i][1] - racePath[b.c][1]) < b.half + wallDist) || (rail && Math.abs(racePath[i][0] - rail.x) < 16))) say(true, 0, "The start line is too close to a bridge or the railway.");
@@ -224,12 +231,12 @@ function checkTrack(cross) {
 const isFlipped = (i) => (currentLevel.flips || []).some((f) => Math.hypot(f[0] - racePath[i][0], f[1] - racePath[i][1]) < 12);
 
 // ── thumbnails and fitness, worked out once per level object ──
-const infoCache = new WeakMap();
+let infoCache = new WeakMap();
 function trackInfo(l) {
     let q = infoCache.get(l);
-    if (!q) {
+    if (!q || q.pits !== pitsHere()) {
         const p = planOf(l);
-        infoCache.set(l, (q = { pts: p.pts, len: p.len, ok: !l.custom || !p.issues.some((e) => e.bad) }));
+        infoCache.set(l, (q = { pits: pitsHere(), pts: p.pts, len: p.len, ok: !l.custom || !p.issues.some((e) => e.bad) }));
     }
     return q;
 }
@@ -256,7 +263,9 @@ function storeTracks() {
 }
 function forget(l) {
     try {
-        localStorage.removeItem("skidders_" + recKey(l));
+        for (const k of ["pit_", "rec3_"]) localStorage.removeItem("skidders_" + k + l.id + "_" + l.hash);
+        localStorage.removeItem("skidders_" + ghostKey(l));
+        ghostTimes.clear();
     } catch (e) {}
 }
 function saveTrack(d) {

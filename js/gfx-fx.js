@@ -54,7 +54,7 @@ function spawnDust(col, row, h, n, rgbCol) {
         emit({ x: col + rnd(1), y: h * HS + 0.12, z: row + rnd(1), vx: rnd(2.6), vy: 0.5 + Math.random() * 0.8, vz: rnd(2.6), s: 0.2 + Math.random() * 0.2, gs: 1.3, a: 0.42, life: 0.7 + Math.random() * 0.8, c: rgbCol.map((v) => Math.pow(v / 255, 2.2)), drag: 2.2 });
 }
 function spawnSmoke(p, h, level, vx, vy) {
-    emit({ x: p[0] + rnd(0.2), y: h * HS + 0.1, z: p[1] + rnd(0.2), vx: vx * 0.22 + rnd(0.7), vy: 0.35 + Math.random() * 0.4, vz: vy * 0.22 + rnd(0.7), s: 0.2, gs: 1.25, a: 0.2 + 0.24 * level, life: 1 + Math.random() * 1.1, c: currentLevel.look.wet ? [0.62, 0.66, 0.7] : [0.7, 0.7, 0.72], drag: 1.6 });
+    emit({ x: p[0] + rnd(0.2), y: h * HS + 0.1, z: p[1] + rnd(0.2), vx: vx * 0.22 + rnd(0.7), vy: 0.35 + Math.random() * 0.4, vz: vy * 0.22 + rnd(0.7), s: 0.2, gs: 1.25, a: 0.2 + 0.24 * level, life: 1 + Math.random() * 1.1, c: looseRoad() ? currentLevel.look.dust.map((v) => Math.pow(v / 255, 2.2)) : currentLevel.look.wet ? [0.62, 0.66, 0.7] : [0.7, 0.7, 0.72], drag: 1.6 });
 }
 function spawnSparks(col, row, h, n, vx, vy) {
     for (let i = 0; i < n; i++)
@@ -192,7 +192,7 @@ function updateCamera(dt) {
             cs.tvT = 9;
             cs.tvKind = (cs.tvKind + 1) % 3;
             const n = racePath.length, ahead = f.pathIdx + Math.round((cs.tvKind === 1 ? 26 : 34) / pathStep);
-            const i = ahead % n, side = pathCurv[i] > 0 ? -1 : 1;
+            const i = ahead % n, bend = pathCurv[i] > 0 ? -1 : 1, side = pitExt(i * pathStep, bend) ? -bend : bend;
             const off = side * (cs.tvKind === 2 ? wallDist + 1 : halfW + 1.6);
             cs.tvPos.set(racePath[i][0] + pathN[i][0] * off, 0, racePath[i][1] + pathN[i][1] * off);
             cs.tvPos.y = (deckAt[i] ? pathElev[i] * HS : worldY(clamp(cs.tvPos.x, 0, 200), clamp(cs.tvPos.z, 0, 200))) + [0.55, 1.1, 5.2][cs.tvKind];

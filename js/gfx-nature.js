@@ -1,5 +1,6 @@
 "use strict";
 // ── Trees, bushes, rocks and grass ─────────────────────────────────────
+const uSnowy = { value: 0 }; // how much snow lies on the trees
 const windGLSL = `vec3 windAt(vec3 wp, float k){ float g = sin(uTime*1.1+wp.x*.11+wp.z*.07)*.6+sin(uTime*2.7+wp.x*.43+wp.z*.31)*.25; return vec3(g*.9, 0., g*.5)*k + vec3(sin(uTime*7.+wp.x*3.1+wp.y*2.), sin(uTime*6.+wp.z*2.7), cos(uTime*6.4+wp.z*3.))*k*.16; }`;
 // Dissolve foliage that would hide the player's car from the camera
 const seeGLSL = `{ vec3 cv = uCarPos - cameraPosition; float cl = length(cv); vec3 cd = cv/cl; vec3 w = vSeeP - cameraPosition; float t = dot(w,cd);
@@ -13,7 +14,7 @@ const lodGLSL = "float lodAt(vec2 p){ return smoothstep(uLod.x-uLod.y, uLod.x+uL
 const bayGLSL = "fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715))))";
 function foliageHook(mat, { sway = 0, translucent = 0, treeH = 8, lod = false } = {}) {
     mat.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, { uTime, uCarPos, uSee, uLod });
+        Object.assign(sh.uniforms, { uTime, uCarPos, uSee, uLod, uSnowy });
         sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nuniform float uTime; varying vec3 vSeeP; varying float vHue; ${windGLSL}${lod ? `uniform vec2 uLod; varying float vLod; ${lodGLSL}` : ""}`)
             .replace("#include <project_vertex>", `vec4 wp4 = vec4(transformed,1.);
 #ifdef USE_INSTANCING
@@ -25,9 +26,11 @@ ${lod ? `vLod = 0.;
 #ifdef USE_INSTANCING
 if (uLod.y > 0.) vLod = lodAt(instanceMatrix[3].xz); if (vLod >= 1.) gl_Position = vec4(2.,2.,2.,1.);
 #endif` : ""}`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uCarPos; uniform float uSee; varying vec3 vSeeP; varying float vHue;${lod ? " varying float vLod;" : ""}`)
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uCarPos; uniform float uSee, uSnowy; varying vec3 vSeeP; varying float vHue;${lod ? " varying float vLod;" : ""}`)
             .replace("#include <clipping_planes_fragment>", (lod ? `if (vLod > ${bayGLSL}) discard;\n` : "") + seeGLSL)
             .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(.82,.92,.8), vec3(1.2,1.08,.88), vHue);
+if (uSnowy > 0.) { float up = dot(normalize(vNormal), (viewMatrix*vec4(0.,1.,0.,0.)).xyz); float lump = fract(sin(dot(floor(vSeeP.xz*2.6+vSeeP.y*1.3),vec2(12.9,78.2)))*437.5);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8,.85,.92), uSnowy*smoothstep(.12,.62,up+(lump-.5)*.5)); }
 #ifdef USE_ALPHATEST
 diffuseColor.a *= 1. + max(0., log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*256.))*.32;
 #endif`);
@@ -299,7 +302,7 @@ function bakeImpostors() {
             S2.remove(grp);
             const mat = new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.3, roughness: 0.9, envMapIntensity: 0.8 });
             mat.onBeforeCompile = (sh) => {
-                Object.assign(sh.uniforms, { uCarPos, uSee, uLod });
+                Object.assign(sh.uniforms, { uCarPos, uSee, uLod, uSnowy });
                 sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; varying float vLod; uniform vec2 uLod; " + lodGLSL)
                     .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(position.x*.75, .75, .55);")
                     .replace("#include <defaultnormal_vertex>", `vec3 iw = instanceMatrix[3].xyz; vec2 tc = normalize(cameraPosition.xz-iw.xz); vec3 rt3 = vec3(tc.y,0.,-tc.x);
@@ -309,9 +312,9 @@ vSeeP = wpp; vec4 mvPosition = viewMatrix*vec4(wpp,1.); gl_Position = projection
 // the forest outside the map has no models to turn into, so its cards stay
 vLod = 1.; if (uLod.y > 0. && iw.x > 0. && iw.z > 0. && iw.x < ${MAP_SIZE}. && iw.z < ${MAP_SIZE}.) vLod = lodAt(iw.xz); if (vLod <= 0.) gl_Position = vec4(2.,2.,2.,1.);`)
                     .replace("#include <worldpos_vertex>", "vec4 worldPosition = vec4(wpp,1.);");
-                sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; varying float vLod; uniform vec3 uCarPos; uniform float uSee;")
+                sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vHue; varying vec3 vSeeP; varying float vLod; uniform vec3 uCarPos; uniform float uSee, uSnowy;")
                     .replace("#include <clipping_planes_fragment>", `if (vLod <= ${bayGLSL}) discard;\n` + seeGLSL)
-                    .replace("#include <map_fragment>", "vec4 im = texture2D(map, vMapUv); diffuseColor = vec4(im.rgb/max(im.a,.25)*mix(vec3(.82,.92,.8), vec3(1.2,1.08,.88), vHue)*1.1, im.a*(1.+max(0.,log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*512.))*.25));");
+                    .replace("#include <map_fragment>", "vec4 im = texture2D(map, vMapUv); diffuseColor = vec4(im.rgb/max(im.a,.25)*mix(vec3(.82,.92,.8), vec3(1.2,1.08,.88), vHue)*1.1, im.a*(1.+max(0.,log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*512.))*.25)); if (uSnowy > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8,.85,.92), uSnowy*(.3+.55*smoothstep(.02,.2,dot(im.rgb,vec3(.34)))));");
             };
             mat.customProgramCacheKey = () => "imp" + k + w + h;
             sp.imp.push({ mat, w, h });
@@ -374,6 +377,7 @@ function plantNature() {
         for (let i = 0; i < farN; i++) {
             const a = r() * 6.283, rad = 100 + Math.pow(r(), 1.6) * 520, x = 100 + Math.cos(a) * rad * 1.12, z = 100 + Math.sin(a) * rad * 1.12;
             if (x > -1 && x < 201 && z > -1 && z < 201) continue;
+            if (motor && motorDist(x) < wallDist + 3 && z > -14 && z < 214) continue; // the tunnels
             if (dens(x * 0.014 + 50, z * 0.014 + 50, 3) < 0.47 - look.treeDensity * 0.12) continue;
             const y = naturalElev(x, z) * HS;
             if (y < water + 0.4 || y > look.snowLine + 4) continue;
@@ -420,6 +424,7 @@ function plantNature() {
         natureGroup.add(near, low, far);
         treeCells.push({ x: (cx + 0.5) * CS, z: (cz + 0.5) * CS, near, low, far });
     }
+    uSnowy.value = look.snowy || 0;
     rockSet.mat.color.setRGB(...look.rockTint);
     rockM.forEach((l, i) => byCell(l).forEach((c) => natureGroup.add(inst(rockSet.geos[i], rockSet.mat, c.map((k) => l[k]), true, 1))));
     scene.add(natureGroup);
@@ -476,13 +481,13 @@ function updateTreeLOD() {
 const grassU = {
     tNoise: terrU.tNoise,
     tHeight: { value: null }, uSpan: { value: 60 }, uFocus, uTime, uCarPos, uH: { value: 0.4 }, uDen: { value: 1 }, uC0: { value: new V3() }, uC1: { value: new V3() },
-    uFl: { value: 0 }, uWaterY: terrU.uWaterY, tTrack: terrU.tTrack, uLen: terrU.uLen, uHalf: terrU.uHalf, uPatch: { value: 1 }, uRail: { value: -99 },
+    uFl: { value: 0 }, uWaterY: terrU.uWaterY, tTrack: terrU.tTrack, uLen: terrU.uLen, uHalf: terrU.uHalf, uPit: terrU.uPit, uPitB: terrU.uPitB, uPatch: { value: 1 }, uRail: { value: -99 }, tLamp: terrU.tLamp, uLamp: terrU.uLamp, uMot: terrU.uMot,
 };
 const grassMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.7 });
 grassMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, grassU);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-attribute vec4 seed; uniform sampler2D tHeight; uniform float uSpan, uTime, uH, uDen, uWaterY, uFl, uPatch, uRail; uniform vec3 uFocus, uCarPos; varying vec3 vG; varying float vT; ${GLSL_NOISE}${ROAD_FN}${windGLSL}
+attribute vec4 seed; uniform sampler2D tHeight; uniform float uSpan, uTime, uH, uDen, uWaterY, uFl, uPatch, uRail; uniform vec4 uMot; uniform vec3 uFocus, uCarPos; varying vec3 vG; varying float vT; varying vec2 vP; ${GLSL_NOISE}${ROAD_FN}${windGLSL}
 float hAt(vec2 p){ return texture2D(tHeight, p/${MAP_SIZE}.*${((HN - 1) / HN).toFixed(6)}+${(0.5 / HN).toFixed(6)}).r; }`)
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.,1.,0.);")
         .replace("#include <begin_vertex>", `
@@ -490,15 +495,16 @@ vec2 o = (seed.xy-.5)*uSpan; vec2 c = uFocus.xz; vec2 P = o + floor((c-o)/uSpan+
 vec4 rd = roadAt(P); float d = abs(rd.x); float y = hAt(P);
 float keep = smoothstep(uHalf+.75, uHalf+1.5, d+(gn(P*1.9)-.5)) * smoothstep(uWaterY+.35,uWaterY+.8,y);
 keep *= uPatch < 0. ? mix(.1,1.,patchy(P)) : 1. - uPatch*patchy(P)*.93; keep *= step(gn(P*.31+9.)*.5+seed.w*.5, uDen);
-keep *= smoothstep(.5,.4,length((P-c)/uSpan)); keep *= step(2.7, abs(P.x-uRail)) * step(-.02, rd.z); keep *= step(0.,P.x)*step(P.x,${MAP_SIZE}.)*step(0.,P.y)*step(P.y,${MAP_SIZE}.);
+keep *= smoothstep(.5,.4,length((P-c)/uSpan)); keep *= step(uMot.y+.5, abs(P.x-uMot.x)) * step(uMot.w+.5, abs(P.x-uMot.z)); keep *= step(.62, pitAt(rd).z)*step(2.7, abs(P.x-uRail)) * step(-.02, rd.z); keep *= step(0.,P.x)*step(P.x,${MAP_SIZE}.)*step(0.,P.y)*step(P.y,${MAP_SIZE}.);
 float mown = smoothstep(uHalf+3.2, uHalf+5., d); // the verge is trimmed
 float hh = uH*(.5+seed.z*.8)*mix(.42,1.,mown)*(.7+gn(P*.4)*.6)*keep;
 float an = seed.w*6.2832*7.; mat2 rot = mat2(cos(an),sin(an),-sin(an),cos(an));
 vec3 transformed = position; transformed.xz = rot*transformed.xz; transformed *= vec3(.55+hh,1.,.55+hh); transformed.y *= hh; if (keep < .05) transformed *= 0.;
-vT = uv.y; vec3 wq = vec3(P.x,y,P.y); vec3 w = windAt(wq, .16*uH/.4); transformed.xz += w.xz*vT*vT*(hh/.4);
+vT = uv.y; vP = P; vec3 wq = vec3(P.x,y,P.y); vec3 w = windAt(wq, .16*uH/.4); transformed.xz += w.xz*vT*vT*(hh/.4);
 vec2 cd = P-uCarPos.xz; float cp = smoothstep(1.7,.5,length(cd))*step(abs(uCarPos.y-y),1.); transformed.y *= 1.-cp*.8;
 transformed += wq; vG = mix(vec3(.85,.92,.8),vec3(1.2,1.05,.8),gn(P*.17))*(.8+seed.z*.4); if (seed.z > 1.-uFl && mown > .5) vG = vec3(-1.-floor(seed.w*3.));`);
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vG; varying float vT; uniform vec3 uC0, uC1;")
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vG; varying float vT; varying vec2 vP; uniform vec3 uC0, uC1, uLamp; uniform sampler2D tLamp;")
+        .replace("#include <emissivemap_fragment>", "if (uLamp.x > 0.) totalEmissiveRadiance += diffuseColor.rgb*uLamp*texture2D(tLamp, vP/200.).r;")
         .replace("#include <map_fragment>", "diffuseColor.rgb = mix(uC0*.55,uC1,vT*vT*.8+vT*.2)*max(vG,vec3(1.)*step(vG.x,0.)); if (vG.x < 0. && vT > .72) diffuseColor.rgb = vG.x > -1.5 ? vec3(.85,.8,.75) : vG.x > -2.5 ? vec3(.85,.55,.04) : vec3(.5,.06,.08);")
         .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>

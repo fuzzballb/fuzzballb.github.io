@@ -5,7 +5,7 @@ const ED = {
     view: { x: 100, y: 100, k: 4 }, drag: null, draw: null, hot: null, paint: true, land: null, landKey: "", stale: false, fit: true,
 };
 const EL = {}; // the editor's elements by data-id
-const GROUND = { 1976: "#5f7d3c", 8311: "#c9b484", 4242: "#a9683f", 7007: "#6f8262", 5150: "#4a5a3d", 9099: "#6d7040" };
+const GROUND = { 1976: "#5f7d3c", 8311: "#c9b484", 4242: "#a9683f", 7007: "#6f8262", 5150: "#4a5a3d", 9099: "#6d7040", 2201: "#2c3b2c", 3303: "#d5dce4", 6066: "#6d8249", 7707: "#8a6f45" };
 
 function buildEditor() {
     ED.ready = true;
@@ -18,7 +18,7 @@ function buildEditor() {
 <section data-id="point"><h3>Road point</h3>${range("h", "Height", H_MIN, H_MAX, 0.5)}<div class="row"><button data-do="start">Start line here</button><button data-do="del">Delete point</button></div></section>
 <section><h3>Extras</h3><div class="row"><button data-do="jump">Add jump</button><button data-do="rail">Add railway</button></div></section>
 <section><h3>Track</h3><label class="edr"><span>Scenery</span><select data-id="look">${THEMES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>
-${range("width", "Road width", 5, 8, 0.5)}${range("laps", "Laps", 1, 9, 1)}${range("pace", "Rivals", 12, 18, 1)}${range("grip", "Grip", 0.8, 1, 0.02)}
+${range("width", "Road width", 5, 8, 0.5)}${range("laps", "Laps", 1, 9, 1)}${range("pace", "Rivals", 12, 18, 1)}${range("grip", "Grip", 0.4, 1, 0.02)}
 <div class="row"><button data-do="reverse">Reverse direction</button><button data-do="seed">Reshape land</button></div></section>
 <section><h3>Check</h3><div data-id="issues"></div></section></aside>
 <div data-id="modal" class="edmodal" hidden></div>`;
@@ -173,7 +173,7 @@ function showState() {
     EL.widthO.textContent = (d.width * 3).toFixed(1).replace(".0", "") + " m";
     EL.lapsO.textContent = d.laps;
     EL.paceO.textContent = ["Sunday drivers", "Relaxed", "Fair", "Quick", "Hard", "Very hard", "Ruthless"][Math.round(d.pace) - 12];
-    EL.gripO.textContent = d.grip > 0.96 ? "Dry" : d.grip > 0.89 ? "Dusty" : "Slippery";
+    EL.gripO.textContent = d.grip > 0.96 ? "Dry" : d.grip > 0.89 ? "Dusty" : d.grip > 0.7 ? "Slippery" : d.grip > 0.5 ? "Loose" : "Ice";
     EL.point.classList.toggle("off", ED.sel < 0);
     for (const e of EL.point.querySelectorAll("input,button")) e.disabled = ED.sel < 0;
     if (ED.sel >= 0) {
