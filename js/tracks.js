@@ -29,7 +29,7 @@ function cleanTrack(t) {
         name: String(t.name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 18) || "My track",
         look: THEMES.some((q) => q[0] === t.look) ? t.look : THEMES[0][0],
         seed: Math.round(num(t.seed, 1, 999999, 1976)),
-        width: num(t.width, 5, 8, 6.5), laps: Math.round(num(t.laps, 1, 9, 3)),
+        width: num(t.width, 5, 8, 6.5), laps: Math.round(num(t.laps, 1, 9, 6)),
         pace: num(t.pace, 12, 18, 14), grip: num(t.grip, 0.4, 1, 1),
         pts, jumps: some(t.jumps), flips: some(t.flips),
         rail: t.rail && isFinite(t.rail.x) ? { x: round1(clamp(+t.rail.x, 20, 180)), jumpY: typeof t.rail.jumpY === "number" ? num(t.rail.jumpY, 0, MAP_SIZE, 100) : null } : null,

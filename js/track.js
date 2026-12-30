@@ -37,9 +37,9 @@ const BRIDGE_H = 11;
 let checkpoints = [];
 
 // wrecks spread the field out, so weapon races wait longer for stragglers
-const finishWindow = () => (weaponsOn || pit ? 20000 : 10000);
+const finishWindow = () => (weaponsOn || pit ? 20000 : 10000) * Math.max(1, race.totalLaps / 3); // and so do longer ones
 const race = {
-    lap: 0, totalLaps: 3, lapStartTime: 0, bestTime: Infinity,
+    lap: 0, totalLaps: 6, lapStartTime: 0, bestTime: Infinity,
     nextCheckpoint: 0, checkpointsPassed: 0, totalCheckpoints: 0,
     raceStarted: false, raceStartAbsolute: 0, firstFinishTime: 0,
     finished: false, results: [], newRecord: false, playerPos: 1, carCount: 4,

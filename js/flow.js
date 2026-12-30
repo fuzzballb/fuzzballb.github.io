@@ -101,7 +101,7 @@ function finalizeRace() {
 
 function resetRace() {
     race.lap = 0;
-    race.totalLaps = trial() ? Infinity : currentLevel.laps || 3;
+    race.totalLaps = trial() ? Infinity : currentLevel.laps || 6;
     race.lapStartTime = 0;
     race.bestTime = Infinity;
     race.nextCheckpoint = 0;

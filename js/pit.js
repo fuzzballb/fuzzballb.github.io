@@ -8,8 +8,10 @@ let pit = null; // {s0, side}: where this world's lane starts, or null
 const PIT = {
     ext: 8.8, taper: 21, first: 24, box: 7, end: 54, len: 75, // along: taper, first box, end of the inner wall, all of it
     fast: 2.2, stall: 6.2, // off the inner wall: driving line, middle of the boxes
-    tank: 2.3, rubber: 2.7, // laps flat out on a full tank, on a set of tyres
+    tank: 2.3, rubber: 4.5, // laps flat out on a full tank, on a set of tyres, in a race of three
 };
+// Longer races come with a bigger tank and harder tyres: one stop will do
+const stint = () => Math.max(1, race.totalLaps / 3), tankLaps = () => PIT.tank * stint();
 const OWN_BOX = 3; // the last of the four is yours; the rivals share the others
 const PIT_GO = { fuel: 30, tyres: 42, armour: 32 }; // per second, with everyone at work
 
@@ -143,8 +145,9 @@ function power(o) {
 function wear(o, dt) {
     if (race.finished || hasFinished(o) || o.wreck > 0) return;
     const laps = (Math.abs(o.speed) * dt) / trackLen;
-    o.fuel = Math.max(0, o.fuel - (laps * 100 * (0.5 + 0.5 * (o.throttle || 0))) / PIT.tank);
-    if (!o.airborne) o.tyres = Math.max(0, o.tyres - (laps * 70) / PIT.rubber - Math.max(0, o.slip - 2.5) * 0.9 * dt - (o.braking > 0.6 && o.speed > 9 ? 1.2 * dt : 0));
+    o.fuel = Math.max(0, o.fuel - (laps * 100 * (0.5 + 0.5 * (o.throttle || 0))) / tankLaps());
+    // sliding takes the most out of them, but less so on snow, ice and in the wet
+    if (!o.airborne) o.tyres = Math.max(0, o.tyres - ((laps * 70) / PIT.rubber + Math.max(0, o.slip - 2.5) * 0.3 * Math.min(1, currentLevel.gripMul || 1) * dt + (o.braking > 0.6 && o.speed > 9 ? 0.6 * dt : 0)) / stint());
     if (o !== car) return;
     const low = o.fuel < 26 ? "fuel" : o.tyres < 26 ? "tyres" : o.armour < 30 ? "armour" : null;
     if (low && o.warned !== low && lapsLeft(o) > 0.25 && !inPitLane(o)) {
@@ -167,7 +170,7 @@ function crash(o, hit) {
 
 // ── rivals: when to come in, and driving there ──
 function wantsPit(ai) {
-    const left = lapsLeft(ai), range = (ai.fuel / 100) * PIT.tank;
+    const left = lapsLeft(ai), range = (ai.fuel / 100) * tankLaps();
     if (!ai.crossedStart || left < 0.3) return false;
     if (range < Math.min(left, 1.12) || ai.tyres < 24 || ai.armour < 32) return true;
     return range < left && ai.fuel < 72 && Math.random() < 0.45; // some like to get it over with
@@ -175,7 +178,7 @@ function wantsPit(ai) {
 // A free box, or a place in the queue for whoever can't go another lap
 function claimBox(ai) {
     const queue = Array.from({ length: OWN_BOX }, (_, b) => aiCars.filter((o) => o !== ai && o.pitting && o.box === b).length), least = Math.min(...queue);
-    if (least && (ai.fuel / 100) * PIT.tank >= Math.min(lapsLeft(ai), 1.12) && ai.tyres >= 24 && ai.armour >= 32) return false;
+    if (least && (ai.fuel / 100) * tankLaps() >= Math.min(lapsLeft(ai), 1.12) && ai.tyres >= 24 && ai.armour >= 32) return false;
     ai.box = queue.lastIndexOf(least); // the far one first, so nobody has to squeeze past
     return true;
 }
@@ -202,7 +205,7 @@ function pitDrive(ai, dt) {
     const c = boxDs(ai.box) - (busy ? 6 : 0), rem = c - ds;
     if (!busy && ai.pitting === 1 && (rem < 0.3 || (rem < 1 && ai.speed < 0.7))) ai.pitting = 2;
     if (ai.pitting === 2) {
-        const need = Math.min(99, ((lapsLeft(ai) + 0.2) / PIT.tank) * 100);
+        const need = Math.min(99, ((lapsLeft(ai) + 0.2) / tankLaps()) * 100);
         ai.angle += angDiff(pitAngle(ds) - ai.angle) * Math.min(1, dt * 4);
         // ready: give the men a moment to step back
         if (ai.fuel >= need && ai.tyres >= 85 && ai.armour >= 90) ai.full = true;
