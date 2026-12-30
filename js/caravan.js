@@ -9,6 +9,7 @@ const HITCH = { compact: 2.2, muscle: 2.5, wedge: 2.3, formula: 2.4, cow: 1.55, 
 function toggleCaravans() {
     caravansOn = !caravansOn;
     savePref("caravans", caravansOn ? "on" : "off");
+    say(caravansOn ? "caravans" : "nocaravans");
     // the demo race behind the menu shows it straight away
     for (const ai of aiCars) hitchUp(ai, ai.shape);
     buildVans(aiCars);
@@ -44,7 +45,7 @@ function towing(o) {
     if (o.accel) o.accel *= 0.88;
     if (o.latGrip) o.latGrip *= 0.88;
 }
-const vansOf = (cars) => cars.map((o) => o.van).filter(Boolean);
+const vansOf = (cars) => cars.map((o) => o.van).concat(rescue.on && cars.includes(car) ? rescue.truck : null).filter(Boolean); // and the tow truck: also something to steer round
 
 function updateVans(dt) {
     for (const o of gameState === STATE.RACING ? racers() : aiCars) if (o.van) moveVan(o, o.van, dt);

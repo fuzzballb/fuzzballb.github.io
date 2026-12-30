@@ -43,6 +43,7 @@ function trialLine(time) {
             savePref(ghostKey(currentLevel), JSON.stringify(ghost));
             sfxFanfare(true);
         } else sfxLap();
+        say(best ? "best" : "slower");
         toast(`${lapFmt(time)}${best ? (by ? `, new best by ${(-by).toFixed(2)} s` : ", the ghost will drive this lap") : `, ${by.toFixed(2)} s behind your best`}`, 3200);
     }
     lapLog = [];
@@ -95,11 +96,13 @@ void main(){ vec3 n = normalize(vN), v = normalize(-vP); float d = abs(dot(n,v))
  gl_FragColor = vec4(mix(tint*(.35+.8*up), vec3(.75,.9,1.15), .25+.6*rim), (.3+.5*rim)*k*exp(-pow(length(vP)*fog,1.25))); }`,
         });
     }
-    const m = buildCarModel(t.shape, t.colors, t.num, t.num ?? 5), solid = [];
+    const m = buildCarModel(t.shape, t.colors, t.num, t.num ?? 5, false), solid = [];
     m.beacons?.forEach((b) => b.pool.removeFromParent());
+    m.blob.removeFromParent();
+    m.blob = undefined;
     m.beacons = undefined;
     m.root.traverse((o) => {
-        if (o.isLight || (o.isMesh && [].concat(o.material).some((x) => x.transparent))) o.visible = false;
+        if (o.isLight || (o.isMesh && [].concat(o.material).some((x) => x.transparent || x.alphaTest))) o.visible = false;
         else if (o.isMesh) solid.push(o);
     });
     for (const o of solid) {

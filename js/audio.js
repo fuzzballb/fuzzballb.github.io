@@ -25,7 +25,13 @@ function initAudio() {
     // catches the peaks when a car blows up right next to you
     const limit = audio.ctx.createDynamicsCompressor();
     limit.threshold.value = -4; limit.knee.value = 3; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.16;
-    audio.masterBus.connect(limit);
+    // everything but the commentator passes through here, and dips when he talks
+    audio.duck = audio.ctx.createGain();
+    audio.masterBus.connect(audio.duck);
+    audio.duck.connect(limit);
+    audio.voiceGain = audio.ctx.createGain();
+    audio.voiceGain.gain.value = 1.15;
+    audio.voiceGain.connect(limit);
     limit.connect(audio.ctx.destination);
     audio.sfxGain = audio.ctx.createGain();
     audio.sfxGain.gain.value = 0.5;
@@ -77,6 +83,7 @@ function silenceEngines() {
 function toggleSound() {
     audio.soundOn = !audio.soundOn;
     savePref("sound", audio.soundOn ? "on" : "off");
+    if (!audio.soundOn && audio.ctx) hush();
     if (audio.ctx && audio.masterBus) {
         audio.masterBus.gain.setTargetAtTime(
             audio.soundOn ? 1 : 0,

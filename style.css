@@ -37,9 +37,9 @@ body.solo #hud .pos, body.solo #hBoard { display: none; }
 .bl span { margin-left: .5em; font-size: 1.15em; color: var(--dim); }
 .bl > i { display: block; height: .34em; margin-top: .75em; background: rgba(0,0,0,.42); transform: skewX(-24deg); overflow: hidden; }
 .bl > i > i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--paint) 62%, var(--amber) 80%, var(--red)); transform-origin: left; transform: scaleX(0); }
-#arms { left: 50%; bottom: 1.1em; transform: translateX(-50%); width: 17em; }
+#arms { left: 50%; bottom: 1.1em; transform: translateX(-50%); width: 20.4em; }
 #hArm { font: italic 700 1.35em/1 "Barlow Condensed", sans-serif; text-align: center; margin-bottom: .4em; }
-#hArms { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: .3em; }
+#hArms { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: .3em; }
 #hArms li { display: flex; align-items: center; justify-content: center; gap: .3em; height: 2.2em; background: rgba(12,13,15,.5); }
 #hArms li { position: relative; }
 #hArms kbd { position: absolute; left: .3em; top: .1em; border: 0; margin: 0; padding: 0; font-size: .72em; opacity: .75; }

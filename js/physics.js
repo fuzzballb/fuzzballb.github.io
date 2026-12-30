@@ -29,7 +29,7 @@ function placeOnGrid(obj, slot) {
     obj.prevH = obj.fh = undefined;
     obj.fv = 0;
     obj.wheelRot = 0;
-    obj.draft = obj.wake = obj.passing = 0;
+    obj.draft = obj.wake = obj.passing = obj.turbo = obj.oily = obj.oilSpin = obj.lift = 0;
     obj.skidL = obj.skidR = null;
     obj.pi = slot.idx;
     obj.pitting = obj.push = 0;
@@ -38,7 +38,7 @@ function placeOnGrid(obj, slot) {
 }
 
 function initCar() {
-    placeOnGrid(car, getStartFormation()[3]);
+    placeOnGrid(car, getStartFormation()[RIVALS]);
     applyCarStats(ui.carSelIdx);
     towing(car);
     hitchUp(car, CAR_TYPES[ui.carSelIdx].shape);
@@ -76,7 +76,8 @@ function updateCar(dt) {
     const hb = car.handbrake && !flying && car.speed > 4;
     // the throttle and brake of the last step are close enough here; the handbrake swings the tail instead
     const under = hb ? 0 : understeer(car, car.throttle, car.braking);
-    car.angle += car.steer * car.turnSpeed * turnMul * dt * roll * (flying ? 0.2 : 1) * (hb ? 1.25 : 1) * (1 - under);
+    car.angle += car.steer * car.turnSpeed * turnMul * dt * roll * (flying ? 0.2 : 1) * (hb ? 1.25 : 1) * (1 - under) * (1 - 0.45 * oilK(car));
+    if (!flying) car.angle += (car.oilSpin || 0) * dt;
     car.push = flying ? 0 : under * Math.abs(car.steer);
 
     // ── throttle and brakes
@@ -86,6 +87,8 @@ function updateCar(dt) {
         if (gamepadState.accel > 0.05) gas = Math.max(gas, gamepadState.accel);
         if (gamepadState.brake > 0.05) brk = Math.max(brk, gamepadState.brake);
     }
+    const dead = dry(car);
+    if (dead) gas = 0;
     if (dazed(car)) {
         gas = brk = 0;
         car.speed *= Math.exp(-dt * (car.wreck > 0 ? 4 : 0.8));
@@ -93,18 +96,22 @@ function updateCar(dt) {
     car.throttle = gas;
     car.braking = brk > 0 && car.speed > 0.5 ? brk : 0;
     if (!flying) {
-        const bite = inPitLane(car) ? 1 : traction(); // the pit lane is always swept
+        const bite = (inPitLane(car) ? 1 : traction()) * lerp(1, 0.35, oilK(car)); // the pit lane is always swept
         if (brk > 0) car.speed -= car.brake * bite * brk * dt * (car.speed > 0 ? 1 : 0.45);
         else if (gas > 0) {
             // engine runs out of breath near the top end
-            const head = 1.15 * (1 - Math.pow(sf / towTop(car), 6)) * (1 + (towPull(car) - 1) * sf) * power(car);
+            const revs = car.turbo > 0 ? Math.min(1, Math.abs(car.speed) / (car.maxSpeed * towTop(car) * turboTop(car))) : sf / towTop(car);
+            const head = 1.15 * (1 - Math.pow(revs, 6)) * (1 + (towPull(car) - 1) * sf) * power(car);
             car.speed += car.accel * lerp(bite, 1, sf) * gas * head * dt * (car.speed < 0 ? 1.8 : 1);
-        } else car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), car.friction * dt);
+        } else car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), car.friction * (dead ? 0.45 : 1) * dt);
+        if (dead && brk > 0) car.speed = Math.max(0, car.speed); // no reversing without an engine
         if (hb) car.speed -= car.speed * 0.55 * dt;
+        const fast = car.maxSpeed * turboTop(car) * power(car);
+        if (car.turbo > 0 && car.speed < fast) car.speed = Math.min(fast, car.speed + TURBO.push * turboK(car) * dt);
     }
     // in the box the brake holds the car instead of backing it out
     if (brk > 0 && car.speed < 0 && inPitLane(car) && inBox(car)) car.speed = 0;
-    const top = (onTrack || flying ? car.maxSpeed * towTop(car) : car.maxSpeed * 0.5) * power(car);
+    const top = (onTrack || flying ? car.maxSpeed * towTop(car) * turboTop(car) : car.maxSpeed * 0.5) * power(car);
     if (car.speed > top) car.speed += (top - car.speed) * Math.min(1, _tuneBounce.offDrag * dt);
     car.speed = Math.max(-car.maxSpeed * 0.3, car.speed);
 
@@ -115,7 +122,7 @@ function updateCar(dt) {
         car.speed -= clamp(h1 - h0, -0.4, 0.4) * 16 * dt;
     }
     guideIn(dt);
-    slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? Math.max(0.12, 0.24 * tyreGrip(car)) : tyreGrip(car)), flying, onTrack);
+    slide(car, dt, car.grip * (currentLevel.gripMul || 1) * (hb ? Math.max(0.12, 0.24 * tyreGrip(car)) : tyreGrip(car)) * oilGrip(car), flying, onTrack);
     if (car.slip > 3 && !flying) car.speed *= 1 - Math.min(0.5, car.slip * 0.02) * dt * (hb ? 1.5 : 3);
 
     hitBarrier(car, dt, true);
@@ -180,6 +187,7 @@ function hitBarrier(o, dt, isPlayer) {
             sfxThud(0.25 + force * 0.75);
             triggerRumble(force * 0.6, force * 0.8, 200);
             shake(force);
+            if (vn > 8) say("crash");
         }
     }
 }
@@ -284,6 +292,15 @@ const difficulty = () => DIFFICULTY[diffIdx];
 function cycleDifficulty() {
     diffIdx = (diffIdx + 1) % DIFFICULTY.length;
     savePref("difficulty", difficulty().id);
+    say(difficulty().id); // he only has something to say about the hard ones
+}
+
+// Rivals all drive the same kind of car as you, unless this is on
+let mixedOn = loadPref("mixed", "off") === "on";
+function toggleMixed() {
+    mixedOn = !mixedOn;
+    savePref("mixed", mixedOn ? "on" : "off");
+    if (mixedOn) say("mixed");
 }
 
 // ── AI ─────────────────────────────────────────────────────────────────
@@ -292,16 +309,18 @@ function initAICars(demo = false) {
     const slots = getStartFormation();
     const playerTop = CAR_TYPES[ui.carSelIdx].colors.top;
     let roster = AI_POOL.filter((d) => demo || d.colors.top !== playerTop);
-    const rot = Math.max(0, trackIndex()) % roster.length;
-    roster = roster.slice(rot).concat(roster.slice(0, rot));
-    const count = demo ? 4 : trial() ? 0 : 3;
+    const turn = (l, k) => l.slice(k % l.length).concat(l.slice(0, k % l.length));
+    // the same rivals for a whole cup, in another order on every grid
+    if (raceMode === "champ" && !demo) roster = turn(turn(roster, champ.cup).slice(0, RIVALS), champ.raceIdx * 2);
+    else roster = turn(roster, Math.max(0, trackIndex()));
+    const count = demo ? FIELD : trial() ? 0 : RIVALS, own = CAR_TYPES[ui.carSelIdx];
     const pace = currentLevel.aiSpeed || 14, k = demo ? 1 : difficulty().pace;
     for (let i = 0; i < count; i++) {
         const drv = roster[i % roster.length];
         const ai = {
-            ...drv,
-            maxSpeed: (22.1 + (pace - 13) * 0.6 + (2 - i) * 0.7) * k, // front row is quickest
-            latGrip: (22.5 + (pace - 13) * 1.8 + (2 - i) * 1.1) * k * k,
+            ...drv, ...(demo || mixedOn ? {} : { shape: own.shape, cylinders: own.cylinders }),
+            maxSpeed: (22.1 + (pace - 13) * 0.6 + (2 - i * 0.45) * 0.7) * k, // front row is quickest
+            latGrip: (22.5 + (pace - 13) * 1.8 + (2 - i * 0.45) * 1.1) * k * k,
             grip: 8.5, lap: 0, crossedStart: false, reachedFarSide: false,
             wander: Math.random() * 100, lane: 0, pathIdx: slots[i].idx,
         };
@@ -338,13 +357,19 @@ function updateAICars(dt) {
         const grip = Math.sqrt(ai.latGrip * tyreGrip(ai) * ((currentLevel.gripMul || 1) + (currentLevel.look.surf === 1 ? 0.17 : 0))), hunt = ai.pitting ? null : huntTow(ai, field, grip, dt);
         const dodge = dodgeTraffic(ai);
         if (hunt !== null) want = hunt;
+        const pad = seekPad(ai);
+        if (pad !== null) want = pad;
         if (dodge) want = dodge.lane;
         // most mines get spotted in time
         for (const m of mines) {
             const dx = m.col - ai.col, dy = m.row - ai.row, fwd = dx * c + dy * s, lat = -dx * s + dy * c;
             if (m.seen && fwd > 0 && fwd < 13 && Math.abs(lat) < 1.9) want = ai.lane + (lat > 0 ? -2.6 : 2.6);
         }
-        const reach = dodge ? 12 : hunt === null ? 3.2 : 6;
+        for (const m of slicks) {
+            const dx = m.col - ai.col, dy = m.row - ai.row, fwd = dx * c + dy * s, lat = -dx * s + dy * c;
+            if (m.seen && fwd > 0 && fwd < 16 && Math.abs(lat) < 2.8) want = ai.lane + (lat > 0 ? -3.4 : 3.4);
+        }
+        const reach = dodge ? 12 : hunt === null && pad === null ? 3.2 : 6;
         ai.lane += (clamp(want, -reach, reach) - ai.lane) * Math.min(1, dt * (dodge ? 3.4 : hunt === null && Math.abs(ai.lane) < 3.2 ? 1.8 : 2.6)); // back on line quickly for the corner
 
         // ── steer at a point down the racing line
@@ -352,11 +377,11 @@ function updateAICars(dt) {
         const stop = pitDrive(ai, dt), t = stop && stop.p ? stop.p : linePoint(ai.pathIdx + look, ai.lane);
         const diff = angDiff(Math.atan2(t[1] - ai.row, t[0] - ai.col) - ai.angle);
         const turn = stop && stop.hold ? 0 : clamp(diff * 5.5, -2.9, 2.9);
-        if (!flying) ai.angle += turn * dt * Math.min(1, ai.speed / 3);
+        if (!flying) ai.angle += (turn * Math.min(1, ai.speed / 3) * (1 - 0.6 * oilK(ai)) + (ai.oilSpin || 0)) * dt;
         ai.steer = lerp(ai.steer, clamp(turn / 2.2, -1, 1), Math.min(1, dt * 10));
 
         // ── brake for what's coming
-        let v = ai.maxSpeed * towTop(ai);
+        let v = ai.maxSpeed * towTop(ai) * turboTop(ai);
         // quicker than hard: brake earlier, or they sail over a crest into the corner behind it
         const early = 1.5 + Math.max(0, difficulty().pace - 1) * 75;
         for (let k = 0; k < 44 / traction() + early / pathStep; k += 4) {
@@ -368,19 +393,19 @@ function updateAICars(dt) {
             const gap = progressOf(ai.pathIdx, ai.lap) - progressOf(playerPathIdx, race.lap);
             v *= 1 - clamp(gap * 0.22, -0.045, 0.06);
         }
-        v = Math.min(v * boxed, ai.maxSpeed * power(ai));
+        v = Math.min(v * boxed, ai.maxSpeed * power(ai) * turboTop(ai));
         if (dodge) v = Math.min(v, dodge.v);
         if (stop) v = stop.hold ? 0 : Math.min(v, stop.v);
         if (dazed(ai)) v = ai.wreck > 0 ? 0 : ai.speed * 0.9;
         const dv = v - ai.speed;
         ai.braking = dv < -1.5 ? 1 : 0;
         ai.throttle = dv > 0 ? 1 : 0;
-        const bite = ai.pitting ? 1 : traction();
-        if (!flying) ai.speed += clamp(dv * (stop ? 14 : 4), -24 * bite, (ai.speed < 6 ? 15 : 11 * towPull(ai)) * lerp(bite, 1, Math.min(1, ai.speed / ai.maxSpeed))) * dt;
+        const bite = (ai.pitting ? 1 : traction()) * lerp(1, 0.35, oilK(ai));
+        if (!flying) ai.speed += clamp(dv * (stop ? 14 : 4), -24 * bite, ((ai.speed < 6 ? 15 : 11 * towPull(ai)) + TURBO.push * turboK(ai)) * lerp(bite, 1, Math.min(1, ai.speed / ai.maxSpeed))) * dt;
         ai.speed = Math.max(0, ai.speed);
 
         const onTrack = onTarmac(ai.col, ai.row, ai);
-        slide(ai, dt, ai.grip * tyreGrip(ai), flying, onTrack);
+        slide(ai, dt, ai.grip * tyreGrip(ai) * oilGrip(ai), flying, onTrack);
         hitBarrier(ai, dt, false);
         updateVertical(ai, dt, 30, false);
         tyreEffects(ai, dt, onTrack, false);
@@ -468,6 +493,7 @@ function resolveCollisions() {
                                 sfxThud(Math.min(1, rel / 16));
                                 triggerRumble(0.3, 0.45, 110);
                                 shake(Math.min(0.5, rel / 24));
+                                if (rel > 7) say("bump");
                             }
                         }
                     }
@@ -498,7 +524,7 @@ function moveTrain(dt) {
     for (const o of [car, ...aiCars]) if (trainHits(o)) knockBack(o);
 }
 function trainHits(o) {
-    if (rail.jump < 0 || o.deck || Math.abs(o.col - rail.x) > 1.9 || (o === car && gameState !== STATE.RACING)) return false;
+    if (towed(o) || rail.jump < 0 || o.deck || Math.abs(o.col - rail.x) > 1.9 || (o === car && gameState !== STATE.RACING)) return false;
     const h = trainHead();
     return o.row < h + 0.8 && o.row > h - trainLen() - 0.8 && altitude(o) < rail.z + TRAIN.top;
 }
@@ -512,6 +538,7 @@ function knockBack(o) {
         triggerRumble(0.8, 1, 300);
         shake(1);
         cutCamera();
+        say("train");
     }
     const n = racePath.length, i = (rail.jump - Math.round(30 / pathStep) + n) % n;
     placeOnGrid(o, { col: racePath[i][0], row: racePath[i][1], angle: Math.atan2(pathT[i][1], pathT[i][0]), idx: i });
@@ -542,8 +569,12 @@ function step(dt) {
             pollGamepad();
             car.throttle = keys.has("ArrowUp") || keys.has("w") || touch.gas ? 1 : gamepadState.accel;
         } else {
-            if (done) coast(car, dt);
-            else updateCar(dt);
+            if (rescue.on) moveTow(dt);
+            else if (done) coast(car, dt);
+            else {
+                updateCar(dt);
+                watchTank(dt);
+            }
             updateAICars(dt);
             if (!race.finished) updatePlayerProgress(dt);
         }
@@ -554,6 +585,7 @@ function step(dt) {
     moveTraffic(dt);
     updatePits(dt);
     updateWeapons(dt);
+    if (!isCountingDown()) updatePads(dt);
 }
 // After the flag the player's car is driven round by itself
 function coast(o, dt) {

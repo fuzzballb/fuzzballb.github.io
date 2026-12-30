@@ -234,10 +234,10 @@ function dressPits(cars) {
     pitDress = new THREE.Group();
     const flip = pitFlip(), own = cars.includes(car);
     for (let b = 0; b < 4; b++) {
-        const o = own && b === 3 ? car : cars[b], top = o === car ? CAR_TYPES[ui.carSelIdx].colors.top : o ? o.colors.top : PIT_IDLE[b], c = new THREE.Color(top);
+        const o = own && b === OWN_BOX ? car : null, top = o ? CAR_TYPES[ui.carSelIdx].colors.top : PIT_IDLE[b], c = new THREE.Color(top);
         terrU.uPitC.value[b].set(c.r, c.g, c.b);
         PG.tint[b].copy(c);
-        pitDress.add(groundText(boxDs(b), wallDist + PIT.stall - 1.9, 2.6, 0.62, wordTex(o === car ? "YOU" : o ? o.name : ""), flip));
+        pitDress.add(groundText(boxDs(b), wallDist + PIT.stall - 1.9, 2.6, 0.62, wordTex(o ? "YOU" : "BOX " + (b + 1)), flip));
     }
     scene.add(pitDress);
     crew.forEach((m, i) => {

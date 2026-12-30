@@ -67,7 +67,7 @@ function huntTow(ai, field, g, dt) {
 // ── faint stripes of air, streaming from the car in front past the one behind ──
 const AIR = { n: 22, mesh: null, a: null, b: null, seeds: [] };
 function buildAir() {
-    const N = AIR.n * 4, g = new THREE.InstancedBufferGeometry();
+    const N = AIR.n * FIELD, g = new THREE.InstancedBufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     for (const k of ["a", "b"]) {
@@ -102,7 +102,7 @@ function drawAir(dt) {
     let n = 0;
     field.forEach((o, c) => {
         const t = o.lastTow, k = o.wake || 0;
-        if (!t || k < 0.03 || c > 3 || !field.includes(t)) return;
+        if (!t || k < 0.03 || c >= FIELD || !field.includes(t)) return;
         const tail = t.van || t, ax = tail.col - Math.cos(tail.angle) * 1.2, az = tail.row - Math.sin(tail.angle) * 1.2, ay = altitude(tail) * HS;
         const end = o.van ? 6 : 2.6, bx = o.col - Math.cos(o.angle) * end, bz = o.row - Math.sin(o.angle) * end, by = altitude(o) * HS;
         const L = Math.hypot(bx - ax, bz - az);

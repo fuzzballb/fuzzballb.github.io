@@ -2,20 +2,25 @@
 // ── Renderer, sky, light and post-processing ───────────────────────────
 const V3 = THREE.Vector3;
 // "lite" also swaps in simpler ground shading, coarser land and fewer shadows
+// "potato" goes further: no sun shadows, no glow, no crowd and simpler cars
 const QUALITY = [
+    { name: "Potato", scale: 0.45, msaa: 0, ao: false, shadow: 256, grass: 600, anis: 1, far: 0.08, trees: 14, lite: true, potato: true },
     { name: "Very low", scale: 0.6, msaa: 0, ao: false, shadow: 768, grass: 3500, anis: 2, far: 0.2, trees: 23, lite: true },
     { name: "Low", scale: 0.8, msaa: 0, ao: false, shadow: 1024, grass: 9000, anis: 2, far: 0.35, trees: 45 },
     { name: "Medium", scale: 1, msaa: 2, ao: false, shadow: 2048, grass: 26000, anis: 4, far: 0.7, trees: 75 },
     { name: "High", scale: 1, msaa: 4, ao: true, shadow: 4096, grass: 60000, anis: 8, far: 1, trees: 115 },
     { name: "Ultra", scale: 1.5, msaa: 4, ao: true, shadow: 4096, grass: 110000, anis: 16, far: 1, trees: 115 },
 ];
-// saved as "gfx"; the older "quality" setting had no Very low, so it counts from Low
-let qualityPref = loadPref("gfx", null);
-if (qualityPref === null) {
+// saved as "gfx2"; "gfx" counted from Very low and the even older "quality" from Low
+let qualityPref = loadPref("gfx2", null);
+if (qualityPref === null && loadPref("gfx", null) !== null) {
+    const old = loadPref("gfx", null);
+    qualityPref = old === "auto" ? "auto" : String(clamp(+old || 0, 0, 4) + 1);
+} else if (qualityPref === null) {
     const old = loadPref("quality", "auto");
-    qualityPref = old === "auto" ? "auto" : String(clamp(+old || 0, 0, 3) + 1);
+    qualityPref = old === "auto" ? "auto" : String(clamp(+old || 0, 0, 3) + 2);
 }
-let autoStart = 3; // where Auto begins, lowered below for weak graphics chips
+let autoStart = 4; // where Auto begins, lowered below for weak graphics chips
 let qIdx = 0;
 const Q = () => QUALITY[qIdx];
 
@@ -57,7 +62,7 @@ try {
     // Auto starts older integrated Intel graphics at the bottom rather than stuttering down to it
     const gl = renderer.getContext(), x = gl.getExtension("WEBGL_debug_renderer_info");
     const chip = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-    if (/Intel.*(HD|UHD) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(chip)) autoStart = 0;
+    if (/Intel.*(HD|UHD) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(chip)) autoStart = 1;
 }
 qIdx = qualityPref === "auto" ? autoStart : clamp(+qualityPref || 0, 0, QUALITY.length - 1);
 const shadowKind = () => (Q().lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap);
@@ -286,8 +291,15 @@ const steady = {
         }
     },
 };
+// The car selection draws a single car, so it stays sharp at every level
+let inShowroom = false;
+function setShowroom(on) {
+    if (on === inShowroom) return;
+    inShowroom = on;
+    resizeGfx();
+}
 function resizeGfx() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2) * Q().scale;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * (inShowroom ? Math.max(1, Q().scale) : Q().scale);
     const W = Math.max(2, window.innerWidth), H = Math.max(2, window.innerHeight);
     const cap = Math.min(1, Math.sqrt((qIdx === QUALITY.length - 1 ? 8.8e6 : 4.4e6) / (W * H * dpr * dpr)));
     renderer.setPixelRatio(dpr * cap);
@@ -298,17 +310,17 @@ function resizeGfx() {
 }
 // Lite draws the world a little smaller when frames run late; the last pass scales it up
 function sizeTargets() {
-    const k = Q().lite ? steady.scale() : 1, w = Math.max(2, Math.round(glCanvas.width * k)), h = Math.max(2, Math.round(glCanvas.height * k));
+    const k = Q().lite && !inShowroom ? steady.scale() : 1, w = Math.max(2, Math.round(glCanvas.width * k)), h = Math.max(2, Math.round(glCanvas.height * k));
     for (const rt of [post.main, post.ao, post.ao2, ...post.mips]) if (rt) rt.dispose();
     const hf = { type: THREE.HalfFloatType, depthBuffer: false };
-    post.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: Q().msaa });
+    post.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: inShowroom ? Math.max(4, Q().msaa) : Q().msaa });
     if (Q().ao) {
         post.main.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
         post.ao = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { ...hf, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
         post.ao2 = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { ...hf });
     }
     post.mips = [];
-    for (let i = 1; i <= (Q().lite ? 4 : 6); i++) post.mips.push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), hf));
+    for (let i = 1; i <= (Q().potato && !inShowroom ? 0 : Q().lite ? 4 : 6); i++) post.mips.push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), hf));
     post.w = w;
     post.h = h;
     finalMat.uniforms.res.value.set(w, h);
@@ -348,7 +360,7 @@ function renderFrame(sc, camera, opt = {}) {
     const u = finalMat.uniforms;
     if (Q().lite) u.blur.value = 0;
     u.t.value = post.main.texture;
-    u.tB.value = post.mips[0].texture;
+    u.tB.value = post.mips.length ? post.mips[0].texture : null;
     u.tA.value = ao ? post.ao2.texture : null;
     u.useAO.value = ao ? 1 : 0;
     pass(finalMat, null);

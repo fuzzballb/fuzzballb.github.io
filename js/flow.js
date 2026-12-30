@@ -329,7 +329,7 @@ function standingsContinue() {
     sfxMenuSelect();
     champ.raceIdx++;
     if (champ.raceIdx >= CUP_RACES) {
-        const place = Object.entries(champ.points).sort((a, b) => b[1] - a[1]).findIndex((e) => e[0] === "Player") + 1 || 4, was = cupBest(champ.cup), shut = !cupOpen(champ.cup + 1);
+        const place = Object.entries(champ.points).sort((a, b) => b[1] - a[1]).findIndex((e) => e[0] === "Player") + 1 || FIELD, was = cupBest(champ.cup), shut = !cupOpen(champ.cup + 1);
         if (!was || place < was) savePref("cup2_" + champ.cup, place);
         champ.opened = champ.cup + 1 < CUPS.length && shut && cupOpen(champ.cup + 1);
         showDemo();
@@ -389,10 +389,12 @@ const MENU_PAGES = {
         ["Difficulty", () => difficulty().name, () => cycleDifficulty()],
         ["Weapons", () => (weaponsOn ? "On" : "Off"), () => toggleWeapons()],
         ["Caravans", () => (caravansOn ? "On" : "Off"), () => toggleCaravans()],
+        ["Mixed cars", () => (mixedOn ? "On" : "Off"), () => toggleMixed()],
         ["Pit stops", () => (pitsOn ? "On" : "Off"), () => togglePits()],
         ["How to play", null, () => (gameState = STATE.HOWTO)],
         ["Graphics", () => qualityName(), () => cycleQuality()],
         ["Sound", () => (audio.soundOn ? "On" : "Off"), () => toggleSound()],
+        ["Commentator", () => (voice.on ? "On" : "Off"), () => toggleCommentator()],
     ] },
     tracks: { title: "Tracks", items: [
         ["Random track", null, pickCar("random")],

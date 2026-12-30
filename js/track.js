@@ -628,7 +628,9 @@ function placeCheckpoints(count) {
 }
 
 // Two-by-two grid behind the line, laid out along the road
-const GRID_SLOTS = [[-4.5, 1], [-6.5, -1], [-10, 1], [-12, -1]], LONG_SLOTS = [[-4.5, 1], [-9, -1], [-13.5, 1], [-18, -1]];
+const FIELD = 8, RIVALS = FIELD - 1; // cars in a race
+const gridOf = (gap, row) => Array.from({ length: FIELD }, (_, i) => [-4.5 - (i % 2) * gap - (i >> 1) * row, i % 2 ? -1 : 1]);
+const GRID_SLOTS = gridOf(2, 5.5), LONG_SLOTS = gridOf(4.5, 9);
 const gridSlots = () => (caravansOn ? LONG_SLOTS : GRID_SLOTS); // caravans need room
 function getStartFormation() {
     const n = racePath.length;
@@ -649,8 +651,10 @@ function generateWorld(seed) {
     buildRacingLine();
     planRoad();
     placePit();
+    placePads();
     buildSDF();
     buildHeights();
     placeCheckpoints(12);
+    resetTow();
     resetTraffic();
 }

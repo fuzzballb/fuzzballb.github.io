@@ -79,7 +79,7 @@ function buildCow(colors) {
     const cm = carMaterials(), grp = new THREE.Group(), std = (o) => new THREE.MeshPhysicalMaterial(o);
     const hide = std({ vertexColors: true, color: 0xb4b4b4, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 });
     const horn = std({ color: 0x3d2413, roughness: 0.42, clearcoat: 0.5 }), black = std({ color: 0x0b0909, roughness: 0.45 }), red = std({ color: 0xb30f1c, roughness: 0.3, metalness: 0.2, clearcoat: 1 });
-    const skin = [], dark = [], chrome = [], reds = [], brown = [];
+    const skin = [], inner = [], dark = [], chrome = [], reds = [], brown = [];
     const wh = { f: 1.12, b: -1.1, r: 0.47, t: 0.88, w: 0.46 }, axle = wh.r;
     // body: rump, belly, chest, then the neck reaching up into the head
     skin.push(ellipseHull([[-0.98, 1.24, 0.0004, 0.0004, 2], [-0.95, 1.23, 0.24, 0.24, 2], [-0.82, 1.2, 0.38, 0.38, 2.2], [-0.5, 1.16, 0.45, 0.46, 2.2], [-0.05, 1.12, 0.48, 0.49, 2.1], [0.35, 1.14, 0.47, 0.46, 2.1], [0.65, 1.18, 0.42, 0.4, 2], [0.86, 1.2, 0.31, 0.3, 2], [0.98, 1.2, 0.14, 0.15, 2], [1.0, 1.2, 0.0004, 0.0004, 2]], 72, 14));
@@ -96,7 +96,15 @@ function buildCow(colors) {
             brown.push(new THREE.CylinderGeometry(0.07, 0.098, 0.13, 20).rotateZ(0.12).translate(fx + 0.012, fy - 0.04, fz * s));
         }
         // ears turned to the front, horns sweeping out and up
-        skin.push(onHead(new THREE.SphereGeometry(0.12, 28, 20).scale(0.3, 0.72, 1.35).rotateX(s * 0.12).rotateY(s * 0.3).translate(-0.09, 0.1, s * 0.3)));
+        const ear = (k, out) => {
+            const g = ellipseHull([[0, 0, 0.03, 0.03, 2], [0.07, 0, 0.062 * k, 0.03, 2], [0.18, -0.012, 0.088 * k, 0.022, 2], [0.28, -0.035, 0.06 * k, 0.014, 2], [0.34, -0.06, 0.006, 0.004, 2]], 22, 6), p = g.attributes.position;
+            // cupped, open to the front
+            for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) - s * (out + p.getY(i) * p.getY(i) * 5));
+            g.computeVertexNormals();
+            return onHead(g.rotateY(-s * Math.PI / 2).rotateY(s * 0.25).translate(-0.08, 0.12, s * 0.15));
+        };
+        skin.push(ear(1, 0));
+        inner.push(ear(0.72, 0.014));
         brown.push(onHead(taperTube([[-0.06, 0.16, s * 0.09], [-0.07, 0.22, s * 0.19], [-0.03, 0.3, s * 0.27], [0.04, 0.41, s * 0.27]], [0.05, 0.047, 0.038, 0.024, 0.004], 26, 16)));
         dark.push(onHead(new THREE.SphereGeometry(0.03, 16, 12).scale(0.6, 0.85, 1.1).translate(0.487, -0.022, s * 0.066)));
     }
@@ -107,7 +115,7 @@ function buildCow(colors) {
     brown.push(new THREE.SphereGeometry(0.06, 16, 14).scale(0.8, 1.9, 0.8).translate(-1.22, 0.86, 0.105));
     const udder = [new THREE.SphereGeometry(0.17, 24, 18).scale(1.15, 0.75, 1).translate(-0.3, 0.7, 0)];
     for (const [x, z] of [[-0.22, 0.07], [-0.22, -0.07], [-0.38, 0.07], [-0.38, -0.07]]) udder.push(new THREE.CylinderGeometry(0.024, 0.018, 0.09, 10).translate(x, 0.56, z));
-    grp.add(mesh(mergeParts(udder), std({ color: 0xe08f86, roughness: 0.5 })));
+    grp.add(mesh(mergeParts(udder.concat(inner)), std({ color: 0xe08f86, roughness: 0.5 })));
     // wraparound shades, teal frame
     grp.add(mesh(onHead(visorBand(0.215, 0.185, 0.015, 0.165, 0)), std({ color: 0x0f4a4c, roughness: 0.22, metalness: 0.5, clearcoat: 1 })));
     grp.add(mesh(onHead(visorBand(0.215, 0.185, 0.036, 0.144, 0.008)), std({ color: 0x07090b, roughness: 0.03, metalness: 0.6, clearcoat: 1 }), false));

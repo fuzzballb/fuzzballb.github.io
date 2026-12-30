@@ -1,5 +1,5 @@
 "use strict";
-// ── Weapons: missiles, mines, armour (optional, switched on in the menu) ─
+// ── Weapons: missiles, mines, oil, armour (optional, switched on in the menu) ─
 let weaponsOn = loadPref("weapons", "off") === "on";
 const WEAPONS = [
     { id: "front", name: "Missile", ammo: 4, damage: 34 },
@@ -7,9 +7,10 @@ const WEAPONS = [
     { id: "homing", name: "Homing missile", ammo: 2, damage: 34 },
     { id: "orbit", name: "Orbiters", ammo: 1, damage: 26 },
     { id: "mine", name: "Mine", ammo: 3, damage: 42 },
+    { id: "oil", name: "Oil slick", ammo: 3, damage: 0 },
 ];
 const W_ID = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
-const WRECK_TIME = 3.6, STUN_TIME = 0.9, MAX_MINES = 24, MAX_SHOTS = 24;
+const WRECK_TIME = 3.6, STUN_TIME = 0.9, MAX_MINES = 40, MAX_SHOTS = 40;
 const shots = []; // missiles in flight, orbiters included
 const mines = [];
 const lockOn = { on: false, beep: 0 }; // a homing missile is after the player
@@ -17,14 +18,15 @@ const lockOn = { on: false, beep: 0 }; // a homing missile is after the player
 function toggleWeapons() {
     weaponsOn = !weaponsOn;
     savePref("weapons", weaponsOn ? "on" : "off");
+    if (weaponsOn) say("carnage");
 }
 const racers = () => [car, ...aiCars];
 const racerName = (o) => (o === car ? "Player" : o.name);
 const hasFinished = (o) => race.results.some((r) => r.name === racerName(o));
 const dazed = (o) => o.wreck > 0 || o.stun > 0;
-const canBeHit = (o) => !(o.wreck > 0) && !(o.grace > 0) && !hasFinished(o);
+const canBeHit = (o) => !(o.wreck > 0) && !(o.grace > 0) && !hasFinished(o) && !towed(o);
 function resetWeapons() {
-    shots.length = mines.length = 0;
+    shots.length = mines.length = slicks.length = 0;
     lockOn.on = false;
     clearWrecks();
     resetPits();
@@ -55,9 +57,10 @@ function cycleWeapon(dir = 1, to) {
 }
 
 function fireWeapon(o, w = o.weapon) {
+    if (towed(o)) return skipTow();
     if (!o.ammo || gameState !== STATE.RACING || race.finished || isCountingDown() || dazed(o) || o.reload > 0 || hasFinished(o)) return false;
     const id = WEAPONS[w].id, c = Math.cos(o.angle), s = Math.sin(o.angle);
-    const blocked = !o.ammo[w] || (id === "mine" ? airClearance(o) > 0.25 || mines.length >= MAX_MINES || (rail && !o.deck && Math.abs(o.col - rail.x) < 5) : shots.length >= MAX_SHOTS - 1);
+    const blocked = !o.ammo[w] || (id === "mine" || id === "oil" ? airClearance(o) > 0.25 || (id === "mine" && mines.length >= MAX_MINES) || (rail && !o.deck && Math.abs(o.col - rail.x) < 5) : shots.length >= MAX_SHOTS - 1);
     if (blocked) {
         if (o === car) sfxBeep(150, 0.09, "square", 0.12);
         return false;
@@ -70,7 +73,8 @@ function fireWeapon(o, w = o.weapon) {
         m.y = getTerrainHeight(m.col, m.row, m);
         mines.push(m);
         if (o === car) sfxBeep(240, 0.12, "square", 0.14);
-    } else if (id === "orbit") {
+    } else if (id === "oil") dropOil(o);
+    else if (id === "orbit") {
         for (const k of [0, Math.PI]) shots.push({ kind: id, owner: o, turn: k, age: 0, life: 7, damage: WEAPONS[w].damage, col: o.col, row: o.row, angle: 0, y: altitude(o) + 1.4, pi: o.pi });
         sfxLaunch(earshot(o));
     } else {
@@ -122,11 +126,13 @@ const earshot = (o) => clamp(1.1 - Math.hypot(o.col - car.col, o.row - car.row) 
 function hitCar(o, damage, by) {
     if (!canBeHit(o)) return;
     o.armour = Math.max(0, o.armour - damage);
+    o.turbo = 0;
     o.speed *= 0.4;
     o.vx *= 0.55;
     o.vy *= 0.55;
     if (!o.airborne) launch(o, getTerrainHeight(o.col, o.row, o), 5);
     const dead = o.armour <= 0;
+    if (dead && by === car && o !== car) say("wreck");
     if (dead) wreckCar(o, o === car ? (by === car ? "Wrecked by your own weapon" : nice(by.name) + " wrecked you") : by === car ? "You wrecked " + nice(o.name) : null);
     else {
         o.stun = STUN_TIME;
@@ -176,6 +182,7 @@ function updateWeapons(dt) {
     }
     if (!car.ammo) return;
     for (const ai of aiCars) if (!ai.pitting) aiTrigger(ai, dt);
+    updateOil(dt, all);
 
     lockOn.on = false;
     for (let i = shots.length - 1; i >= 0; i--) if (!moveShot(shots[i], dt, all)) shots.splice(i, 1);
@@ -268,6 +275,7 @@ function aiTrigger(ai, dt) {
         if (f > 5 && f < 26 && l < 0.6 + f * 0.09 && has("front")) pick.push("front");
         if (f < -4 && f > -20 && l < 0.6 - f * 0.08 && has("rear")) pick.push("rear");
         if (f < -4 && f > -15 && l < 3 && has("mine")) pick.push("mine");
+        if (f < -5 && f > -18 && l < 3 && has("oil")) pick.push("oil");
         if (Math.hypot(dx, dy) < 4.5 && has("orbit")) pick.push("orbit");
     }
     if (has("homing") && Math.random() < 0.06) {

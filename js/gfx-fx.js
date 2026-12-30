@@ -83,7 +83,7 @@ function updateFx(dt) {
         p.z += p.vz * dt;
         p.rot += p.vr * dt;
     }
-    if (!Q().ao) L.length = Math.min(L.length, Q().lite ? 160 : 350);
+    if (!Q().ao) L.length = Math.min(L.length, Q().potato ? 60 : Q().lite ? 160 : 350);
     // far to near so the soft puffs layer properly
     const cp = cam.position;
     for (const p of L) p.d = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2;
@@ -216,6 +216,10 @@ function updateCamera(dt) {
         cam.position.x += Math.sin(t * 1.1) * k;
         cam.position.y += Math.sin(t * 1.7) * k;
         cam.rotation.z += Math.sin(t * 1.3) * k * 0.08;
+    }
+    if (racing && mode) {
+        fov += 9 * turboK(f);
+        blur += 0.03 * turboK(f);
     }
     if (cam.fov !== fov) {
         cam.fov = cut ? fov : lerp(cam.fov, fov, e(6));

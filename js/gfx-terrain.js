@@ -69,7 +69,7 @@ terrMat.onBeforeCompile = (sh) => {
         .replace("#include <common>", `#include <common>
 precision highp sampler2DArray;
 varying vec3 vWp; varying vec3 vWn;
-uniform sampler2DArray tAlb, tNrm; uniform sampler2D tSkid; uniform vec4 uLay; uniform vec3 uTint, uAlt, uRock, uKerb; uniform float uSnow, uWaterY, uWet, uMesa, uTime, uSurf, uVerge; uniform vec3 uRoad, uLamp; uniform sampler2D tLamp; uniform vec4 uMot; uniform float uMotTop; uniform vec2 uGrid[4]; uniform vec3 uPitC[4]; uniform float uArrow;
+uniform sampler2DArray tAlb, tNrm; uniform sampler2D tSkid; uniform vec4 uLay; uniform vec3 uTint, uAlt, uRock, uKerb; uniform float uSnow, uWaterY, uWet, uMesa, uTime, uSurf, uVerge; uniform vec3 uRoad, uLamp; uniform sampler2D tLamp; uniform vec4 uMot; uniform float uMotTop; uniform vec2 uGrid[${FIELD}]; uniform vec3 uPitC[4]; uniform float uArrow;
 ${GLSL_NOISE}${ROAD_FN}
 vec4 gAlb; vec4 gNrm;
 void lay(vec2 uv, float l, vec3 tint, float w, float far){
@@ -144,7 +144,7 @@ if (solid > .001) {
   paint = line(d-(uHalf-.42), .085, aa)*wear;
   if (pp.z < .5 && (pp.x < uPit.z || pp.x > uPit.w)) paint *= step(.5, fract(rd.y*.4)); // broken where the slip roads join
   float s0 = rd.y - uLen*step(uLen*.5, rd.y);
-  for (int i=0;i<4;i++) { vec2 b = vec2(s0-uGrid[i].x, rd.x-uGrid[i].y*uHalf*.36);
+  for (int i=0;i<${FIELD};i++) { vec2 b = vec2(s0-uGrid[i].x, rd.x-uGrid[i].y*uHalf*.36);
     float box = max(line(b.x-1.75,.07,aa)*step(abs(b.y),.95), line(abs(b.y)-.95,.06,aa)*step(abs(b.x-1.2),.55)); paint = max(paint, box*mix(.75,1.,wear)); }
   if (mot > .001) {
     vec3 m = mix(raw*(.85+.3*gf(P*.35)), vec3(.15,.149,.145)*(.8+.34*gf(P*vec2(.5,.09))), .55); float lw = mh*.31, l = abs(abs(mu)-lw*(abs(mu)>lw?2.:0.));

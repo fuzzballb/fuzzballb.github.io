@@ -148,7 +148,7 @@ const ENGINE_SPEC = { // idle, redline and how eagerly the revs move
     six: { idle: 900, red: 7200, up: 9, gears: [0.24, 0.4, 0.58, 0.79, 1.1] },
 };
 const engineKind = (t) => ENGINE_SPEC[t.shape] ? t.shape : { 2: "twin", 4: "compact", 6: "six", 8: "muscle" }[t.cylinders] || "compact";
-const ENGINE_VOICES = 5; // the player and up to four rivals
+const ENGINE_VOICES = 5; // the player and the four nearest rivals
 const newDrive = () => ({ gear: 0, rpm: 0, cut: 0, blip: 0, kind: "", red: 7000, load: 0, vol: 0, pan: 0, far: 0 });
 const drives = Array.from({ length: ENGINE_VOICES }, newDrive);
 
@@ -298,19 +298,24 @@ function driveEngines(dt) {
             P.rpm += (want - P.rpm) * (1 - Math.exp(-dt * (gas ? 7 : 4)));
             P.load = gas;
         } else runDrive(P, kind, Math.abs(car.speed) / car.maxSpeed, gas * lift, car.slip || 0, airClearance(car) > 0.4, dt);
-        P.vol = car.wreck > 0 ? 0 : 1; // blown up: silence
+        P.vol = car.wreck > 0 || dry(car) || towed(car) ? 0 : 1; // blown up or out of fuel: silence
         P.pan = P.far = 0;
     } else P.vol = P.load = 0;
-    for (let i = 1; i < ENGINE_VOICES; i++) {
-        const ai = aiCars[i - 1], d = drives[i];
-        if (!ai) { d.vol = d.load = 0; continue; }
-        const base = d.base || newDrive();
-        d.base = base;
+    // everyone's engine runs on, but only the nearest get a voice; they keep it while they are
+    const ref = racing ? car : demoFocus(), away = (o) => (ref ? Math.hypot(o.col - ref.col, o.row - ref.row) : 0);
+    const loud = [...aiCars].sort((a, b) => away(a) - away(b)).slice(0, ENGINE_VOICES - 1), free = [];
+    for (let i = 1; i < ENGINE_VOICES; i++) if (!loud.includes(drives[i].of)) free.push(drives[i]);
+    for (const o of loud) if (!drives.some((d) => d.of === o)) free.pop().of = o;
+    for (const d of free) d.of = null;
+    for (const ai of aiCars) {
+        const base = (ai.drive ||= newDrive()), d = drives.find((q) => q.of === ai);
         runDrive(base, engineKind(ai), wait ? 0 : ai.speed / ai.maxSpeed, wait ? 0.12 : ai.throttle || 0, ai.slip || 0, airClearance(ai) > 0.4, dt);
+        if (!d) continue;
         d.kind = base.kind; d.red = base.red; d.load = base.load;
         hear(d, ai, 34, racing ? 0.6 : 0.5);
         if (ai.wreck > 0) d.vol = 0;
         d.rpm = base.rpm * d.send;
     }
+    for (const d of free) if (!d.of) d.vol = d.load = 0;
     sendEngines();
 }

@@ -47,7 +47,7 @@ const ui = {
     pauseIdx: 0,
 };
 const champ = { cup: 0, raceIdx: 0, points: {}, lastRacePts: {} };
-const CHAMP_POINTS = [10, 6, 3, 1];
+const CHAMP_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
 function loadPref(key, fallback) {
     try {
@@ -921,6 +921,39 @@ const AI_POOL = [
             side: "#a86028",
             dark: "#885020",
             stroke: "#583414",
+        },
+    },
+    {
+        name: "BORIS",
+        num: 4,
+        shape: "wedge",
+        colors: {
+            top: "#9fd020",
+            side: "#84b018",
+            dark: "#648810",
+            stroke: "#405808",
+        },
+    },
+    {
+        name: "GUS",
+        num: 8,
+        shape: "muscle",
+        colors: {
+            top: "#e8e6da",
+            side: "#c8c6ba",
+            dark: "#98968c",
+            stroke: "#605e56",
+        },
+    },
+    {
+        name: "OLGA",
+        num: 12,
+        shape: "pig",
+        colors: {
+            top: "#5c7896",
+            side: "#4a627c",
+            dark: "#384c62",
+            stroke: "#22303e",
         },
     },
 ];

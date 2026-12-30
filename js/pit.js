@@ -10,11 +10,13 @@ const PIT = {
     fast: 2.2, stall: 6.2, // off the inner wall: driving line, middle of the boxes
     tank: 2.3, rubber: 2.7, // laps flat out on a full tank, on a set of tyres
 };
+const OWN_BOX = 3; // the last of the four is yours; the rivals share the others
 const PIT_GO = { fuel: 30, tyres: 42, armour: 32 }; // per second, with everyone at work
 
 function togglePits() {
     pitsOn = !pitsOn;
     savePref("pits", pitsOn ? "on" : "off");
+    say(pitsOn ? "pits" : "nopits");
     infoCache = new WeakMap(); // some tracks shift a little to make room
 }
 const pitsHere = () => pitsOn && !trial(); // a time trial is all about the lap
@@ -114,8 +116,8 @@ function resetPits() {
         o.leaving = o.release = 0;
         o.pitAsk = false;
     });
-    aiCars.forEach((o, i) => (o.box = i));
-    car.box = aiCars.length;
+    aiCars.forEach((o, i) => (o.box = i % OWN_BOX));
+    car.box = OWN_BOX;
     resetCrew();
 }
 // Worn tyres let go early, and on bald ones the car drifts through every
@@ -134,7 +136,7 @@ function power(o) {
     if (!pitting()) return 1;
     let k = lerp(0.86, 1, smooth(0, 45, o.armour));
     if (o.tyres <= 0) k *= 0.88;
-    if (o.fuel <= 0) k *= 0.45;
+    if (o.fuel <= 0) k *= o === car ? 1 : 0.45; // the player's engine is off altogether
     else if (o.fuel < 6) k *= Math.sin(uTime.value * 13) + Math.sin(uTime.value * 7.7) > 0.5 ? 0.5 : 1;
     return k;
 }
@@ -170,6 +172,13 @@ function wantsPit(ai) {
     if (range < Math.min(left, 1.12) || ai.tyres < 24 || ai.armour < 32) return true;
     return range < left && ai.fuel < 72 && Math.random() < 0.45; // some like to get it over with
 }
+// A free box, or a place in the queue for whoever can't go another lap
+function claimBox(ai) {
+    const queue = Array.from({ length: OWN_BOX }, (_, b) => aiCars.filter((o) => o !== ai && o.pitting && o.box === b).length), least = Math.min(...queue);
+    if (least && (ai.fuel / 100) * PIT.tank >= Math.min(lapsLeft(ai), 1.12) && ai.tyres >= 24 && ai.armour >= 32) return false;
+    ai.box = queue.lastIndexOf(least); // the far one first, so nobody has to squeeze past
+    return true;
+}
 // Line through the lane, swinging into the box and out again
 function pitLine(ds, box, stopping) {
     const road = halfW - 2, fast = wallDist + PIT.fast, c = boxDs(box);
@@ -183,13 +192,15 @@ function pitDrive(ai, dt) {
     if (ds > trackLen / 2) ds -= trackLen;
     if (!ai.pitting) {
         if (ds > -34 && ds < -10) {
-            if (!ai.pitAsk && wantsPit(ai) && !race.finished) ai.pitting = 1;
+            if (!ai.pitAsk && wantsPit(ai) && !race.finished && claimBox(ai)) ai.pitting = 1;
             ai.pitAsk = true;
         } else ai.pitAsk = false;
         if (!ai.pitting) return null;
     }
-    const c = boxDs(ai.box), rem = c - ds;
-    if (ai.pitting === 1 && (rem < 0.3 || (rem < 1 && ai.speed < 0.7))) ai.pitting = 2;
+    // somebody still in it: hold back just short, out in the lane
+    const ahead = (o) => ((d) => (d > trackLen / 2 ? d - trackLen : d))(pitDs(o.s)), busy = ai.pitting === 1 && aiCars.some((o) => o !== ai && o.box === ai.box && o.pitting && (o.pitting < 3 || inBox(o)) && ahead(o) > ds);
+    const c = boxDs(ai.box) - (busy ? 6 : 0), rem = c - ds;
+    if (!busy && ai.pitting === 1 && (rem < 0.3 || (rem < 1 && ai.speed < 0.7))) ai.pitting = 2;
     if (ai.pitting === 2) {
         const need = Math.min(99, ((lapsLeft(ai) + 0.2) / PIT.tank) * 100);
         ai.angle += angDiff(pitAngle(ds) - ai.angle) * Math.min(1, dt * 4);
@@ -220,7 +231,7 @@ function pitDrive(ai, dt) {
         const dx = o.col - ai.col, dy = o.row - ai.row, f = dx * hc + dy * hs, l = Math.abs(-dx * hs + dy * hc);
         if (f > 0 && f < 6 && l < 1.5) v = Math.min(v, Math.max(0, o.speed + (f - 4) * 2));
     }
-    return { p: pitPoint(ds + look, pitLine(ds + look, ai.box, ai.pitting === 1)), v };
+    return { p: pitPoint(ds + look, pitLine(ds + look, ai.box, ai.pitting === 1 && !busy)), v };
 }
 
 // ── the crew ──
@@ -241,7 +252,7 @@ function resetCrew() {
         crew.push({ box: b, role: k, x, z, y: worldY(x, z), vx: 0, vy: 0, vz: 0, a: pitAngle(boxDs(b)) + (k ? -Math.PI / 2 * pit.side : Math.PI), st: "wait", step: Math.random() * 6, turn: 0, spin: 0, t: 0, v: 0 });
     });
 }
-const carOfBox = (b) => (gameState === STATE.RACING ? racers().find((o) => o.box === b) : null);
+const carOfBox = (b) => (gameState === STATE.RACING ? racers().find((o) => o.box === b && inPitLane(o) && inBox(o)) : null);
 function inBox(o) {
     return Math.abs(pitDs(o.s) - boxDs(o.box)) < 1.7 && Math.abs(o.w * pit.side - wallDist - PIT.stall) < 1.35;
 }
@@ -453,4 +464,5 @@ function launchMan(m, o, v) {
     triggerRumble(0.5, 0.6, 160);
     shake(0.35);
     toast("Ai ai ai ai! Brake for your box", 1900);
+    say("crew");
 }

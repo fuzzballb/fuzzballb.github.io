@@ -27,6 +27,9 @@ THE MODEL (car.obj + car.mtl)
   to make it a bit bigger or smaller.
 * Detail is welcome. Hard limit: 20,000 triangles (the car is rejected
   above that). 2,000 to 10,000 looks good and loads quickly.
+* A very simple body (up to 200 triangles, like the example) is dressed
+  by the game: wheel arches, lamps, mirrors, bumpers and window frames.
+  A more detailed body is shown exactly as you made it.
 * Colors come from materials: assign a material per area and set its
   base/diffuse color. The game renders them as car paint with real
   reflections. Image textures are not used. Faces with no material come

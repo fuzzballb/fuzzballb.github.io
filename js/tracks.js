@@ -10,9 +10,9 @@ let customTracks = []; // playable levels made from the stored data
 const allTracks = () => LEVELS.concat(customTracks);
 const trackIndex = () => allTracks().indexOf(currentLevel);
 const trackKey = (l) => (l.custom ? l.id + "_" + l.hash : l.seed + (l.rev || "")); // rev: the layout has changed
-const recKey = (l) => (pitsOn ? "pit_" : "rec3_") + trackKey(l);
+const recKey = (l) => (weaponsOn ? "turbo_" : "") + (pitsOn ? "pit_" : "rec3_") + trackKey(l); // turbo pads make for quicker laps
 // Best finishing place on a track in any race with rivals, or 0
-const bestPlace = (l) => clamp(Math.round(+loadPref("place_" + trackKey(l), "0")) || 0, 0, 4);
+const bestPlace = (l) => clamp(Math.round(+loadPref("place_" + trackKey(l), "0")) || 0, 0, FIELD);
 
 const num = (v, a, b, d) => (typeof v === "number" && isFinite(v) ? clamp(v, a, b) : d);
 const round1 = (v) => Math.round(v * 10) / 10;

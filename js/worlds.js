@@ -195,6 +195,6 @@ LEVELS.forEach((l, i) => {
 });
 currentLevel = LEVELS[0];
 const cupLevels = (c) => LEVELS.slice(c * CUP_RACES, (c + 1) * CUP_RACES);
-// Best result in each cup, 1 to 4, or 0. The first two open the next one
-const cupBest = (c) => clamp(Math.round(+loadPref("cup2_" + c, "0")) || 0, 0, 4);
+// Best result in each cup, 1 to 8, or 0. The first two open the next one
+const cupBest = (c) => clamp(Math.round(+loadPref("cup2_" + c, "0")) || 0, 0, FIELD);
 const cupOpen = (c) => c === 0 || (cupBest(c - 1) > 0 && cupBest(c - 1) <= 2);

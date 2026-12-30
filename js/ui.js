@@ -60,7 +60,7 @@ const SCREENS = {
         const b = cupBest(i);
         return `<button data-i="${i}" class="${i === ui.cupIdx ? "sel" : ""}${cupOpen(i) ? "" : " shut"}">${c.name} <small>${cupOpen(i) ? (b ? "Best: " + ordinal(b) : "Open") : "Locked"}</small></button>`;
     }).join("")}</div><div class="cupinfo"><p class="sub">${CUPS[ui.cupIdx].desc}. ${cupOpen(ui.cupIdx) ? "" : "Finish first or second in the " + CUPS[ui.cupIdx - 1].name + " to open it."}</p><div class="courses">${cupLevels(ui.cupIdx).map((l) => `<div>${layoutSvg(l)}<span>${trackName(l)}</span><b class="p${bestPlace(l)}">${bestPlace(l) ? "Best: " + ordinal(bestPlace(l)) : "Not finished yet"}</b></div>`).join("")}</div></div></div>${keysHint(["↑ ↓", "choose"], ["Enter", "race"], ["Esc", "back"])}</div>`,
-    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Shift</dt><dd>Fire, with weapons switched on (or F, or Enter)</dd><dt>1 to 5</dt><dd>Choose a weapon (or Q and E)</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera, X to fire, LB to choose</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Tuck in behind another car for a tow, then swing out and pass. Pigs grip surprisingly well. Weapons restock a little every lap, and a wreck costs you a few seconds.</p><p class="sub">With pit stops on, fuel, tyres and armour run down. Take the lane beside the start, stop in the box marked YOU and wait for the gauges. Lift off near your box and the car is guided in. Brake in time, or your lollipop man goes flying.</p><p class="sub">In a time trial you drive alone, lap after lap, against a ghost of your best lap on that track.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
+    [STATE.HOWTO]: () => `<div class="wall"><h2>How to play</h2><dl class="keys"><dt>Arrows or WASD</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake, for the big slides</dd><dt>V</dt><dd>Change camera</dd><dt>Shift</dt><dd>Fire, with weapons switched on (or F, or Enter)</dd><dt>1 to 6</dt><dd>Choose a weapon (or Q and E)</dd><dt>Esc or P</dt><dd>Pause</dd><dt>R</dt><dd>Restart the race</dd><dt>M</dt><dd>Sound on or off</dd><dt>Gamepad</dt><dd>Stick, triggers, A to slide, Y for camera, X to fire, LB to choose</dd></dl><p class="sub" style="margin-top:1.4em">Grass is slow and barriers cost you time. Hit ramps and crests flat out to fly. Tuck in behind another car for a tow, then swing out and pass. Pigs grip surprisingly well. Weapons restock a little every lap, and a wreck costs you a few seconds. An oil slick does no damage, but whoever drives through it loses all grip for a moment. Weapon races also have turbo pads where a straight opens up: drive over the blue arrows for a burst of speed.</p><p class="sub">With pit stops on, fuel, tyres and armour run down. Run dry and the engine dies: unless you can still roll into your box, a tow truck comes and your race is over. Take the lane beside the start, stop in the box marked YOU and wait for the gauges. Lift off near your box and the car is guided in. Brake in time, or your lollipop man goes flying.</p><p class="sub">In a time trial you drive alone, lap after lap, against a ghost of your best lap on that track.</p><div class="list"><button class="sel" data-k="Enter">Back</button></div></div>`,
     [STATE.PAUSED]: () => `<div class="wall pause"><h2>Paused</h2>${list(["Resume", trial() ? "Start again" : "Restart race", raceMode === "test" ? "Back to the editor" : "Quit to menu"], ui.pauseIdx)}</div>`,
     [STATE.STANDINGS]: () => {
         const e = Object.entries(champ.points).sort((a, b) => b[1] - a[1]), last = champ.raceIdx + 1 >= CUP_RACES;
@@ -74,7 +74,7 @@ const SCREENS = {
         const done = race.results.some((r) => r.name === "Player");
         if (!race.finished && !(race.firstFinishTime > 0 && done)) return "";
         const ch = raceMode === "champ", rows = sortedResults(), wait = race.finished ? 0 : Math.ceil((finishWindow() - performance.now() + race.firstFinishTime) / 1000), pr = rows.findIndex((r) => r.name === "Player") + 1;
-        return `<div class="wall race"><div class="res"><h2>${pr === 1 ? "You win" : "You finished " + ordinal(pr)}</h2><p class="sub">${trackName(currentLevel)}${race.newRecord ? `. New lap record: ${formatTime(race.bestTime)}` : ""}</p><table><tr><th></th><th>Driver</th><th class="n">Time</th>${ch ? '<th class="n">Points</th>' : ""}</tr>${rows.map((r, i) => `<tr class="${r.name === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${r.color}"></i>${nameOf(r.name)}</td><td class="n">${isFinite(r.time) ? formatTime(r.time) : "Did not finish"}</td>${ch ? `<td class="n">${race.finished ? "+" + (champ.lastRacePts[r.name] || 0) : ""}</td>` : ""}</tr>`).join("")}</table>${race.finished ? `<div class="list" style="flex-direction:row"><button class="sel" data-k="Enter">Continue</button>${ch ? "" : '<button data-k="r">Race again</button>'}</div>` : `<p class="hint">Waiting for the others, ${wait} s</p>`}</div></div>`;
+        return `<div class="wall race"><div class="res"><h2>${race.outOfFuel ? "Out of fuel" : pr === 1 ? "You win" : "You finished " + ordinal(pr)}</h2><p class="sub">${trackName(currentLevel)}${race.newRecord ? `. New lap record: ${formatTime(race.bestTime)}` : ""}</p><table><tr><th></th><th>Driver</th><th class="n">Time</th>${ch ? '<th class="n">Points</th>' : ""}</tr>${rows.map((r, i) => `<tr class="${r.name === "Player" ? "me" : ""}"><td>${i + 1}</td><td><i style="background:${r.color}"></i>${nameOf(r.name)}</td><td class="n">${isFinite(r.time) ? formatTime(r.time) : "Did not finish"}</td>${ch ? `<td class="n">${race.finished ? "+" + (champ.lastRacePts[r.name] || 0) : ""}</td>` : ""}</tr>`).join("")}</table>${race.finished ? `<div class="list" style="flex-direction:row"><button class="sel" data-k="Enter">Continue</button>${ch ? "" : '<button data-k="r">Race again</button>'}</div>` : `<p class="hint">Waiting for the others, ${wait} s</p>`}</div></div>`;
     },
 };
 let menuHtml = null;
@@ -157,6 +157,13 @@ function buildMap() {
         g.lineWidth = 4;
         g.stroke();
     }
+    g.strokeStyle = "#12a5c9";
+    g.lineWidth = 9;
+    for (const p of pads) {
+        g.beginPath();
+        for (const o of [-3, 3]) g.lineTo(...mapT(...racePath[(p.i + Math.round(o / pathStep) + racePath.length) % racePath.length]));
+        g.stroke();
+    }
     const [x, y] = mapT(...racePath[0]), [nx, ny] = pathN[0];
     g.strokeStyle = "#c4231d";
     g.lineWidth = 6;
@@ -227,6 +234,7 @@ function drawHud() {
     let mid = "";
     if (isCountingDown()) mid = `<b>${countdown.lights ? 4 - countdown.lights : ""}</b>${countdown.lights ? "" : `<b>${trackName(currentLevel)}</b><p>${raceMode === "champ" ? `Race ${champ.raceIdx + 1} of ${LEVELS.length}, ` : ""}${solo ? (ghost ? "Beat " + lapFmt(ghost.time) : "Time trial") : race.totalLaps + " laps"}</p>`}`;
     else if (countdown.active && countdown.go) mid = '<b class="go">Go!</b>';
+    else if (rescue.on && !race.finished) mid = `<p>Out of fuel: your race is over</p>${touch.active ? "" : "<p><kbd>Enter</kbd> skip</p>"}`;
     else if (!race.finished && !done && race.firstFinishTime > 0) mid = `<p>Finish within</p><b class="warn">${Math.max(0, (finishWindow() - now + race.firstFinishTime) / 1000).toFixed(1)}</b>`;
     else if (wrongWay.show && !done && !race.finished) mid = '<b class="warn">Wrong way</b>';
     put("mid", mid, "innerHTML");
@@ -236,6 +244,7 @@ const ARM_ICON = {
     rear: '<path d="M20 12H9M9 8l-6 4 6 4zM20 9v6"/>',
     homing: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>',
     orbit: '<circle cx="12" cy="12" r="8" stroke-dasharray="9 3.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>',
+    oil: '<path d="M12 3c3 4.2 5 6.8 5 9.2a5 5 0 0 1-10 0C7 9.8 9 7.2 12 3z"/><path d="M4 20.5h16"/>',
     mine: '<path d="M4 16.5h16l-3-5.5H7zM12 11V7.5"/><circle cx="12" cy="5.5" r="1.8" fill="currentColor"/>',
 };
 function drawArms() {

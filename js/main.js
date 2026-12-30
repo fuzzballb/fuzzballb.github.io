@@ -7,7 +7,7 @@ function worldSteps() {
         ["Opening the pit lane", buildPits],
         ["Building bridges", buildBridges],
         ["Planting trees", () => { plantNature(); buildGrass(); }],
-        ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); if (weaponsOn || pit) readyBlasts(); if (pit) readyPitSounds(); renderer.compile(scene, cam); }],
+        ["Warming the tyres", () => { markGrid(); flushSkids(true); buildWeapons(); buildPads(); buildOil(); buildTowTruck(); if (weaponsOn || pit) readyBlasts(); if (pit) readyPitSounds(); renderer.compile(scene, cam); }],
     ];
 }
 // Draws the whole world once behind the loading screen. Otherwise the browser
@@ -18,7 +18,7 @@ function warmUp() {
         if (o.frustumCulled && o.isMesh) culled.push(o);
     });
     // scenery that is out of sight for now: the train, and trees too far or too near
-    for (const g of [natureGroup, bridgeGroup, sideGroup, cityGroup]) if (g) g.traverse((o) => o.visible || hidden.push(o));
+    for (const g of [natureGroup, bridgeGroup, sideGroup, cityGroup, pit && towModel.root]) if (g) g.traverse((o) => o.visible || hidden.push(o));
     for (const o of culled) o.frustumCulled = false;
     for (const g of hidden) g.visible = true;
     updateCamera(0.016);
@@ -31,8 +31,9 @@ function warmUp() {
 function cycleQuality() {
     const order = ["auto", ...QUALITY.map((_, i) => String(i))];
     qualityPref = order[(order.indexOf(qualityPref) + 1) % order.length];
-    savePref("gfx", qualityPref);
+    savePref("gfx2", qualityPref);
     setQuality(qualityPref === "auto" ? autoStart : +qualityPref);
+    if (qualityPref !== "auto") say(QUALITY[qIdx].potato ? "potato" : qIdx === QUALITY.length - 1 ? "ultra" : "");
     perf.reset();
 }
 function setQuality(i) {
@@ -52,6 +53,7 @@ function applyDetail() {
         t.anisotropy = an;
         t.needsUpdate = true;
     }
+    sun.castShadow = !Q().potato;
     const lite = !!Q().lite;
     if (lite === detailLite) return;
     detailLite = lite;
@@ -114,12 +116,15 @@ function gameLoop(ts) {
         }
         renderWorld(paused ? 0 : dt);
     }
+    updateCommentator(dt);
     drawMenus();
     drawHud();
     drawTuning();
     if (debug.showFPS) toast(Math.round(fpsS) + " fps, " + Math.round(renderer.info.render.triangles / 1000) + "k triangles, " + renderer.info.render.calls + " draws, " + Q().name, 400);
 }
 function renderWorld(dt) {
+    setShowroom(false);
+    if (TS.crowd) TS.crowd.visible = !Q().potato;
     uTime.value += dt;
     for (const m of raceModels) {
         poseCar(m.obj, m.model, dt || 1e-4);
@@ -128,12 +133,16 @@ function renderWorld(dt) {
         if (m.obj.grace > 0 && !m.obj.stun && uTime.value % 0.16 < 0.06) m.model.root.visible = false;
         if (m.obj === car) m.model.body.visible = true;
     }
+    moveBeams();
     poseVans(dt || 1e-4);
     posePits();
     poseGhost(dt);
     flushSkids();
     if (dt || cs.cut) updateCamera(dt || 0.016);
     updateWeaponsView();
+    updatePadsView();
+    updateOilView();
+    updateTowView(dt);
     updateWrecks(dt * PACE);
     updateFx(dt);
     drawAir(dt);
