@@ -1,86 +1,91 @@
 "use strict";
 // ── Commentator (optional, switched on in the menu) ────────────────────
-// Recorded lines, resources/commentator/<name>_<number>.mp3, numbered in the
-// order below. p: a line cuts off one of lower p (5: any), and p 1 waits for a
-// quiet moment. gap: seconds before he brings the same subject up again.
+// Recorded lines, resources/commentator/<character>/<subject>_<number>.mp3,
+// numbered in the order they have in js/voices/<character>.js. The subjects, and
+// when they come up, are the same for everybody. p: a line cuts off one of lower
+// p (5: any), and p 1 waits for a quiet moment. gap: seconds before the same
+// subject comes up again.
 const SECONDS = ["less than one second", "one second", ...["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "more than ten"].map((n) => n + " seconds")];
-const COMMENTS = {
+const COMMENTATORS = {}; // the characters, one file each in js/voices: what they are called and what they say
+const SUBJECTS = {
     // menus
-    idle: { p: 1, gap: 8, say: ["What are you waiting for?", "Everything is AI nowadays.", "See something you recognize? Let me call my lawyer!", "Are you still there?", "This game isn't going to play itself. At least, not yet!"] },
-    potato: { p: 5, gap: 0, say: ["Absolute potato!"] },
-    ultra: { p: 5, gap: 0, say: ["What are you, OpenAI?"] },
-    cat: { p: 4, gap: 0, say: ["What are you? A cat?"] },
-    carnage: { p: 5, gap: 0, say: ["Absolute carnage!"] },
-    on: { p: 4, gap: 0, say: ["Hey, I'm back! Good to see you!", "Hello, hello! You missed me, yes?", "Ah, finally! It was so quiet without me!"] },
-    off: { p: 4, gap: 0, say: ["Oh no, what are you doing?!", "No, wait!", "Wait, wait! I was not finished!", "Fine! I go drink tea. Alone."] },
-    pig: { p: 2, gap: 120, say: ["You take the pig? Ha! I like you already!", "The pig! Very fast. Also very good breakfast."] },
-    hard: { p: 5, gap: 0, say: ["Seems you like a challenge!"] },
-    veryhard: { p: 5, gap: 0, say: ["Are you sure?"] },
-    caravans: { p: 5, gap: 0, say: ["Are we going on vacation?"] },
-    nocaravans: { p: 5, gap: 0, say: ["Vacation is cancelled! Back to work!"] },
-    mixed: { p: 5, gap: 0, say: ["Mixed cars, that sounds fair!"] },
-    pits: { p: 5, gap: 0, say: ["Your car will thank you for this!"] },
-    nopits: { p: 5, gap: 0, say: ["No pit stop strategy for you!"] },
+    idle: { p: 1, gap: 8 },
+    potato: { p: 5, gap: 0 },
+    ultra: { p: 5, gap: 0 },
+    cat: { p: 4, gap: 0 },
+    carnage: { p: 5, gap: 0 },
+    on: { p: 4, gap: 0 },
+    swap: { p: 5, gap: 0 }, // takes over from another character
+    off: { p: 4, gap: 0 },
+    pig: { p: 2, gap: 120 },
+    hard: { p: 5, gap: 0 },
+    veryhard: { p: 5, gap: 0 },
+    caravans: { p: 5, gap: 0 },
+    nocaravans: { p: 5, gap: 0 },
+    mixed: { p: 5, gap: 0 },
+    pits: { p: 5, gap: 0 },
+    nopits: { p: 5, gap: 0 },
     // the start
-    start: { p: 2, gap: 45, say: ["I will be your race engineer for today!", "Welcome, my friends! Many cars, one road. What can go wrong?", "Engines are hot, my tea is hot. We are ready!", "My grandmother is watching today. So please, drive nice!"] },
-    solo: { p: 2, gap: 45, say: ["Only you and the clock today. And the clock never gets tired!", "No other cars. So this time, no excuses!"] },
-    go: { p: 2, gap: 20, say: ["Go, go, go! Davai!", "And they are off! Pedal to the floor!", "Green light! Go, go!"] },
+    start: { p: 2, gap: 45 },
+    solo: { p: 2, gap: 45 },
+    go: { p: 2, gap: 20 },
     // places won and lost
-    first: { p: 2, gap: 25, say: ["First place! Now, don't look back!", "You are the leader! Everybody follows you now!", "Number one! My heart, it goes boom boom boom!"] },
-    pass: { p: 1, gap: 14, say: ["Nice pass! Bye bye!", "And he is behind you! Beautiful!", "Ha! He did not see that coming!"] },
-    passed: { p: 1, gap: 16, say: ["Hey! He just passed you! You let him do this?", "Oh, somebody is in a hurry. Go, get him back!", "He took your place! In my village, this is war!"] },
-    last: { p: 2, gap: 40, say: ["Ah, that could have been better.", "Last place. It's okay, somebody must do it.", "Look on the good side. Now nobody is behind you!"] },
-    ahead: { p: 1, gap: 50, say: ["You are driving your own race now. Nobody will catch you!", "So far ahead! You can stop for soup and still win!", "The others? I need binoculars to see them!"] },
-    back: { p: 1, gap: 70, say: ["Come on, it's time for some overtakes!"] },
-    behind: { p: 1, gap: 75, say: ["The others are so far away. Maybe send them a postcard!", "Don't give up! Maybe they all run out of fuel!"] },
-    lastlap: { p: 2, gap: 20, say: ["Last lap! Now it is everything or nothing!", "Final lap! Drive like the police is behind you!"] },
-    record: { p: 2, gap: 20, say: ["New lap record! My mother is crying!", "Fastest lap ever! Write this down, write this down!"] },
+    first: { p: 2, gap: 25 },
+    pass: { p: 1, gap: 14 },
+    passed: { p: 1, gap: 16 },
+    last: { p: 2, gap: 40 },
+    ahead: { p: 1, gap: 50 },
+    back: { p: 1, gap: 70 },
+    behind: { p: 1, gap: 75 },
+    lastlap: { p: 2, gap: 20 },
+    record: { p: 2, gap: 20 },
     // driving
-    crash: { p: 2, gap: 14, say: ["Ouch! That wall was there yesterday also!", "Oof! The car is not a hammer!", "Oh! I felt this in my teeth!", "Don't worry. The other side is still pretty."] },
-    bump: { p: 1, gap: 22, say: ["Hey, hey! This is racing, not wrestling!", "Oh, you gave him a little kiss!"] },
-    air: { p: 1, gap: 30, say: ["He is flying! Somebody call the airport!", "Look at that jump! In Russia, even the cars do ballet!"] },
-    slide: { p: 1, gap: 30, say: ["Look at this slide! Beautiful!", "Sideways! My favourite direction!"] },
-    grass: { p: 1, gap: 25, say: ["This is grass. The road is over there!", "Are you looking for mushrooms? Come back!"] },
-    parked: { p: 1, gap: 25, say: ["Are you parking? This is a race!", "Hello? The pedal on the right, please!"] },
-    wrong: { p: 3, gap: 15, say: ["My friend, the race goes the other way!", "Turn around! Turn around! Wrong way!"] },
-    train: { p: 3, gap: 15, say: ["That was a train, my friend! A train does not brake for you!", "You against the train. The train wins again!"] },
-    turbo: { p: 1, gap: 28, say: ["Turboooow!", "Turbo! Hold on to your hat!", "Whoosh! Like a rocket from Baikonur!"] },
+    crash: { p: 2, gap: 14 },
+    bump: { p: 1, gap: 22 },
+    air: { p: 1, gap: 30 },
+    slide: { p: 1, gap: 30 },
+    grass: { p: 1, gap: 25 },
+    parked: { p: 1, gap: 25 },
+    wrong: { p: 3, gap: 15 },
+    train: { p: 3, gap: 15 },
+    turbo: { p: 1, gap: 28 },
     // weapons
-    oil: { p: 3, gap: 9, say: ["Watch out! Oil slick!", "Watch out, oil!", "Careful! Oil on the road!", "Oil slick! Go around, go around!"] },
-    oiled: { p: 2, gap: 14, say: ["Whoa! Like figure skating! I give it a nine!", "I told you! Oil is slippery!", "And he spins! Hello! And goodbye!"] },
-    oilhit: { p: 2, gap: 14, say: ["Ha ha! He found your oil!", "Look, he is dancing in your oil! Wonderful!"] },
-    mine: { p: 3, gap: 9, say: ["Watch out! A mine!", "Mine on the road! Go around!"] },
-    missile: { p: 3, gap: 12, say: ["Missile! Behind you! Do something!", "A missile is coming, and it knows your name!"] },
-    wrecked: { p: 3, gap: 6, say: ["Boom! Well. It was a nice car.", "And he explodes! No problem, we have glue!", "Oh! That will not fit in the garage anymore!"] },
-    wreck: { p: 2, gap: 8, say: ["Boom! One problem less!", "Ka-boom! He will walk home today!", "Direct hit! Remind me to never make you angry!"] },
+    oil: { p: 3, gap: 9 },
+    oiled: { p: 2, gap: 14 },
+    oilhit: { p: 2, gap: 14 },
+    mine: { p: 3, gap: 9 },
+    missile: { p: 3, gap: 12 },
+    wrecked: { p: 3, gap: 6 },
+    wreck: { p: 2, gap: 8 },
     // pit stops
-    fuel: { p: 3, gap: 20, say: ["Your fuel is almost gone! Go to the pit!", "The tank is almost empty! Like my fridge!"] },
-    tyres: { p: 3, gap: 20, say: ["Soon, these tyres will be slicks!", "Your tyres are finished! Bald, like my uncle! Go to the pit!", "New tyres, please! Quickly, to the pit!"] },
-    armour: { p: 3, gap: 20, say: ["This car has seen better days!", "Your car is falling apart! Go to the pit!", "I see pieces of you all over the track! Pit stop, please!"] },
-    missed: { p: 3, gap: 20, say: ["No fuel? Do you think this car runs on air?"] },
-    pit: { p: 2, gap: 20, say: ["Pit stop! Quick, quick, quick!", "Good boys, fast hands! Look at them work!"] },
-    pitdone: { p: 2, gap: 10, say: ["All done! Go, go, go!", "Good as new! Almost. Now drive!"] },
-    crew: { p: 3, gap: 8, say: ["Ay ay ay! That was Sergei! He has a family!", "You must stop in front of the man! In front!"] },
-    empty: { p: 3, gap: 20, say: ["That's what you get when you don't put fuel in your car!", "No fuel! The engine is sleeping now.", "And it's empty! Next time, look at the little needle!"] },
-    tow: { p: 3, gap: 20, say: ["Here comes the tow truck. How embarrassing!", "Your taxi is here! A little big, but it's free!"] },
+    fuel: { p: 3, gap: 20 },
+    tyres: { p: 3, gap: 20 },
+    armour: { p: 3, gap: 20 },
+    missed: { p: 3, gap: 20 },
+    pit: { p: 2, gap: 20 },
+    pitdone: { p: 2, gap: 10 },
+    crew: { p: 3, gap: 8 },
+    empty: { p: 3, gap: 20 },
+    tow: { p: 3, gap: 20 },
     // the flag
-    win: { p: 4, gap: 0, say: ["You win! You win! Cake for everybody!", "Victory! I knew it! I always said it! Since one minute!", "First place! Tonight we dance on the table!"] },
-    podium: { p: 4, gap: 0, say: ["Not bad, not bad! But not first.", "A good race! Next time, a little bit more gas!"] },
-    finlast: { p: 4, gap: 0, say: ["You are last. But you are last with style!", "Finally! We almost turned off the lights!"] },
-    late: { p: 4, gap: 0, say: ["Too late! Everybody went home already!"] },
-    champion: { p: 4, gap: 0, say: ["Champion! They will build a statue of you! A small one!", "The cup is yours! I'm not crying. You are crying!"] },
-    nochamp: { p: 4, gap: 0, say: ["No cup this time. But I still like you!"] },
-    best: { p: 3, gap: 0, say: ["Your best lap! The ghost is very ashamed!", "Faster than ever! Yes! Yes!"] },
-    slower: { p: 1, gap: 30, say: ["Too slow! Even the ghost is laughing!"] },
+    win: { p: 4, gap: 0 },
+    podium: { p: 4, gap: 0 },
+    finlast: { p: 4, gap: 0 },
+    late: { p: 4, gap: 0 },
+    champion: { p: 4, gap: 0 },
+    nochamp: { p: 4, gap: 0 },
+    best: { p: 3, gap: 0 },
+    slower: { p: 1, gap: 30 },
     // nothing going on: how things stand, or a chat
-    place: { p: 1, gap: 40, say: ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"].map((n) => `You are currently in ${n} place.`) },
-    gapfront: { p: 1, gap: 30, say: SECONDS.map((n) => `The car in front is ${n} away.`) },
-    gapback: { p: 1, gap: 30, say: SECONDS.map((n) => `The car behind is ${n} away.`) },
-    chat: { p: 1, gap: 32, say: ["What a beautiful day for racing, no?", "My cousin also drives like this. He has no licence now.", "I love this job. I sit, I shout, they pay me!", "Do you smell that? Rubber! Better than flowers!", "I had a car like this once. The goat ate it."] },
+    place: { p: 1, gap: 40 },
+    gapfront: { p: 1, gap: 30 },
+    gapback: { p: 1, gap: 30 },
+    chat: { p: 1, gap: 32 },
 };
 
 const voice = {
     on: loadPref("commentator", "off") === "on",
+    who: loadPref("voice", "russian"), // one of COMMENTATORS
     files: new Map(), // name of the recording: its data, on the way or in
     bags: {}, told: {}, // lines still to be used, and when each subject last came up
     flips: 0, flipAt: 0, // switched on and off, over and over
@@ -88,6 +93,17 @@ const voice = {
     now: null, quietAt: 0, // {p, src}: what he is saying; when he last stopped
 };
 
+const speaker = () => COMMENTATORS[voice.who] || COMMENTATORS[(voice.who = "russian")];
+function nextVoice() {
+    const all = Object.keys(COMMENTATORS);
+    voice.who = all[(all.indexOf(voice.who) + 1) % all.length];
+    savePref("voice", voice.who);
+    voice.told = {};
+    voice.bags = {};
+    voice.idled = 0;
+    fetchLines();
+    say("swap", true);
+}
 function toggleCommentator() {
     voice.on = !voice.on;
     savePref("commentator", voice.on ? "on" : "off");
@@ -110,16 +126,17 @@ function recording(name) {
 }
 // All of them ahead of time, so a warning comes at once. Small, and only when he is on
 async function fetchLines() {
-    for (const [k, c] of Object.entries(COMMENTS)) {
-        if (!voice.on) return;
-        await Promise.all(c.say.map((_, i) => recording(`${k}_${i + 1}`).catch(() => {})));
+    const { say } = speaker(), who = voice.who;
+    for (const k in say) {
+        if (!voice.on || voice.who !== who) return;
+        await Promise.all(say[k].map((_, i) => recording(`${who}/${k}_${i + 1}`).catch(() => {})));
     }
 }
 // Something worth mentioning. Says it, or lets it go: old news is no news
 function say(k, force, pick) {
     if ((!voice.on && !force) || !audio.ctx || !audio.voiceGain || !audio.soundOn) return false;
-    const c = COMMENTS[k], t = performance.now() / 1000;
-    if (!c) return false;
+    const c = SUBJECTS[k], lines = speaker().say[k], t = performance.now() / 1000;
+    if (!c || !lines) return false; // not every character has something to say about everything
     if (!force) {
         if (t - (voice.told[k] ?? -1e9) < c.gap) return false;
         if (voice.now ? c.p < 5 && voice.now.p >= c.p : c.p < 2 && t - voice.quietAt < 3) return false;
@@ -129,7 +146,7 @@ function say(k, force, pick) {
     let bag = voice.bags[k];
     if (pick) bag = { left: [pick] };
     else if (!bag || !bag.left.length) {
-        const all = c.say.map((_, i) => i + 1), was = bag ? bag.was : 0;
+        const all = lines.map((_, i) => i + 1), was = bag ? bag.was : 0;
         bag = voice.bags[k] = { was, left: all.length > 1 ? all.filter((i) => i !== was) : all };
         // the first time ever he greets you, and warns you, the way he should
         if (!was) bag.left = [1];
@@ -143,7 +160,7 @@ function say(k, force, pick) {
         voice.quietAt = performance.now() / 1000;
         duck(1);
     };
-    recording(`${k}_${i}`).then((b) => audio.ctx.decodeAudioData(b.slice(0))).then((buf) => {
+    recording(`${voice.who}/${k}_${i}`).then((b) => audio.ctx.decodeAudioData(b.slice(0))).then((buf) => {
         // cut off, or too late to be of use
         if (voice.now !== me || performance.now() / 1000 - t > 1.5) return done();
         me.src = audio.ctx.createBufferSource();
@@ -255,7 +272,7 @@ function updateCommentator(dt) {
     if (gameState === STATE.CARSEL && news("pig", CAR_TYPES[ui.carSelIdx].shape === "pig")) say("pig");
     if ([STATE.MENU, STATE.CARSEL, STATE.TRACKSEL, STATE.CUPSEL].includes(gameState)) {
         // each of them once, then he leaves you in peace
-        if ((voice.idle += dt) > 10 && voice.idled < COMMENTS.idle.say.length && say("idle")) {
+        if ((voice.idle += dt) > 10 && voice.idled < speaker().say.idle.length && say("idle")) {
             voice.idle = 0;
             voice.idled++;
         }

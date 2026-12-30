@@ -222,6 +222,9 @@ body.t .bl { bottom: auto; top: 13em; } body.t #map { bottom: auto; top: 7em; wi
 body.touching .hint:has(kbd) { display: none; }
 @media (max-width: 430px) { #touch button:not(.pz) { width: 72px; height: 72px; } #touch [data-t=right], #touch [data-t=fire] { left: 98px; } #touch [data-t=weap], #touch [data-t=fire] { bottom: 106px; } #touch [data-t=brake] { right: 98px; } #touch [data-t=hand] { right: 58px; bottom: 106px; } }
 @media (max-height: 520px) { .tracks svg { height: 15vh; } .hint { margin-top: .7em; } .list { margin-top: .5em; } .list button { font-size: 1.6em; padding-block: .2em; } .list:has(button:nth-child(10)) { margin-top: .3em; } .list:has(button:nth-child(10)) button { font-size: 1.3em; padding-block: .16em; } .logo { font-size: 4.6em; } .foot { display: none; } }
+/* the long main menu always fits the height of the window */
+.list:has(button:nth-child(13)) { margin-top: min(.9em, 2vh); }
+.list:has(button:nth-child(13)) button { font-size: min(1.8em, 2.9vh); padding-block: .26em .3em; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   #editor { grid-template: auto minmax(0, 1fr) 6.5em minmax(0, 30vh) / 1fr; }

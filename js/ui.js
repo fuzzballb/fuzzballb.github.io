@@ -43,7 +43,7 @@ const SCREENS = {
     [STATE.TITLE]: () => `<div class="wall"><div class="logo"><span>Super</span>Skidders</div><div class="kerb"></div><p class="press"><kbd>Enter</kbd> or click to start</p></div>`,
     [STATE.MENU]: () => {
         const p = MENU_PAGES[ui.menuPage];
-        return `<div class="wall"><h2>${p.title}</h2>${list(p.items.map(([name, value]) => name + (value ? ` <small>${value()}</small>` : "")), ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`;
+        return `<div class="wall"><h2>${p.title}</h2>${list(menuItems().map(([name, value]) => name + (value ? ` <small>${value()}</small>` : "")), ui.menuIdx)}${keysHint(["↑ ↓", "choose"], ["Enter", "select"], ["Esc", "back"])}</div>`;
     },
     [STATE.CARSEL]: () => {
         const t = CAR_TYPES[ui.carSelIdx], s = t.stats, bar = (n, v) => `<span>${n}</span><i><i style="width:${(clamp(v, 0.06, 1) * 100).toFixed(0)}%"></i></i>`;

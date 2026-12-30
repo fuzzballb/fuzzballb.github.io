@@ -395,6 +395,7 @@ const MENU_PAGES = {
         ["Graphics", () => qualityName(), () => cycleQuality()],
         ["Sound", () => (audio.soundOn ? "On" : "Off"), () => toggleSound()],
         ["Commentator", () => (voice.on ? "On" : "Off"), () => toggleCommentator()],
+        ["Voice", () => speaker().name, () => nextVoice(), () => voice.on],
     ] },
     tracks: { title: "Tracks", items: [
         ["Random track", null, pickCar("random")],
@@ -402,8 +403,10 @@ const MENU_PAGES = {
         ["Back", null, openPage("main", 3)],
     ] },
 };
+// Some only show when they are of use
+const menuItems = () => MENU_PAGES[ui.menuPage].items.filter((i) => !i[3] || i[3]());
 function menuKey(k) {
-    const { items } = MENU_PAGES[ui.menuPage], count = items.length;
+    const items = menuItems(), count = items.length;
     if (k === "ArrowUp" || k === "w" || k === "W") {
         ui.menuIdx = (ui.menuIdx + count - 1) % count;
         sfxMenuMove();
