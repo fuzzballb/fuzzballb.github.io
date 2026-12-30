@@ -395,7 +395,16 @@ function paintLivery(B, f, colors, num, seed) {
         c.restore();
         m.restore();
     }
-    const tc = canvasTex(col), tm = canvasTex(mat, { srgb: false });
+    // rivals make do with half the size: a quarter of the memory
+    const fit = (cv) => {
+        if (!carHalf) return cv;
+        const h = makeCanvas(S / 2), g = h.getContext("2d");
+        g.imageSmoothingQuality = "high";
+        g.drawImage(cv, 0, 0, S / 2, S / 2);
+        return h;
+    };
+    const tc = canvasTex(fit(col)), tm = canvasTex(fit(mat), { srgb: false });
+    tc.userData.livery = tm.userData.livery = true;
     return { map: tc, mr: tm };
 }
 
@@ -1038,11 +1047,90 @@ function buildCarModel(shape, colors, num, seed = 0, fine = qIdx > 2) {
 
 let blobTex = null, ownCars = 0;
 let raceModels = []; // [{obj, model}]
-const modelCache = new Map();
-function getModel(shape, colors, num, seed) {
-    const key = (typeof shape === "object" ? (shape.uid ||= "own" + ++ownCars) + "/" + num : shape + colors.top + num) + "|" + (Q().potato ? 0 : qIdx > 2 ? 2 : 1);
-    if (!modelCache.has(key)) modelCache.set(key, buildCarModel(shape, colors, num, seed));
-    return modelCache.get(key);
+const modelCache = new Map(), KEEP_CARS = 2 * FIELD + 2; // the last ones used, for this race and the menu behind it
+let carHalf = false; // paint at half size, set by getModel
+function getModel(shape, colors, num, seed, rival = false) {
+    const half = rival && qIdx < QUALITY.length - 1;
+    const key = (typeof shape === "object" ? (shape.uid ||= "own" + ++ownCars) + "/" + num : shape + colors.top + num) + "|" + (Q().potato ? 0 : qIdx > 2 ? 2 : 1) + (half ? "h" : "");
+    let mo = modelCache.get(key);
+    if (!mo) {
+        carHalf = half;
+        mo = buildCarModel(shape, colors, num, seed);
+        carHalf = false;
+        sortParts(mo);
+    }
+    modelCache.delete(key); // to the back of the queue
+    modelCache.set(key, mo);
+    return mo;
+}
+// Cars nobody drives any more give their memory back
+function dropOldCars() {
+    for (const [key, mo] of modelCache) {
+        if (modelCache.size <= KEEP_CARS) break;
+        if (raceModels.some((m) => m.model === mo)) continue;
+        modelCache.delete(key);
+        for (const top of [mo.root, mo.wreck?.hulk]) top?.traverse((o) => {
+            if (!o.isMesh) return;
+            if (!o.geometry.userData.keep) o.geometry.dispose();
+            for (const m of [].concat(o.material)) for (const k of ["map", "roughnessMap", "metalnessMap"]) if (m[k]?.userData.livery) m[k].dispose();
+        });
+    }
+}
+// Which parts you can do without: from a distance the bolts, brakes and seats,
+// and in the shadow everything that hardly adds to its shape
+let farGlass = null;
+function sortParts(mo) {
+    const area = (g) => {
+        const p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, a = new V3(), b = new V3(), c = new V3();
+        let sum = 0;
+        for (let i = 0; i + 2 < n; i += 3) {
+            const at = (k) => (ix ? ix.getX(i + k) : i + k);
+            a.fromBufferAttribute(p, at(0));
+            b.fromBufferAttribute(p, at(1)).sub(a);
+            c.fromBufferAttribute(p, at(2)).sub(a);
+            sum += b.cross(c).length() / 2;
+        }
+        return sum;
+    };
+    mo.fine = [];
+    mo.glass = [];
+    const solid = [];
+    mo.body.traverse((o) => {
+        if (!o.isMesh) return;
+        const m = o.material, lit = m === mo.tailM || m === mo.headM || (m.emissive && m.emissive.getHex() > 0);
+        if (m === carMaterials().window) mo.glass.push(o);
+        else if (m === carMaterials().clear) mo.fine.push(o);
+        else if (m.transparent || (m.alphaTest > 0 && !m.map?.userData.livery) || lit) return void (lit && (o.castShadow = false));
+        else if (!o.castShadow) mo.fine.push(o); // the cabin, and what sits behind a cover
+        else solid.push([area(o.geometry), o]);
+    });
+    solid.sort((a, b) => b[0] - a[0]);
+    const all = solid.reduce((s, x) => s + x[0], 0);
+    let sum = 0;
+    for (const [a, o] of solid) {
+        if (sum > all * 0.88) o.castShadow = false;
+        if (sum > all * 0.96 && !o.material.isMeshPhysicalMaterial && !o.material.map) mo.fine.push(o); // painted parts and number plates stay
+        sum += a;
+    }
+    for (const w of mo.wheels) {
+        let k = 0; // tyre, rim, and then the brakes
+        w.hub.traverse((o) => {
+            if (!o.isMesh) return;
+            if (k) o.castShadow = false;
+            if (k++ > 1) mo.fine.push(o);
+        });
+    }
+    mo.far = false;
+}
+// Seen as large as this, wherever the camera is and however far it zooms in
+function carDetail(mo) {
+    if (!mo.fine) return;
+    const d = mo.root.position.distanceTo(cam.position) * Math.tan((cam.fov * Math.PI) / 360) * 1.73, reach = [8, 10, 12, 15, 19, 28][qIdx], far = d > reach * (mo.far ? 0.88 : 1);
+    if (far === mo.far) return;
+    mo.far = far;
+    farGlass ||= new THREE.MeshStandardMaterial({ color: 0x0c1014, roughness: 0.06, metalness: 0.2 });
+    for (const o of mo.fine) o.visible = !far;
+    for (const o of mo.glass) o.material = far ? farGlass : carMaterials().window;
 }
 const carLights = [], BEAM = 120;
 function buildRaceCars() {
@@ -1050,7 +1138,7 @@ function buildRaceCars() {
     for (const m of raceModels) scene.remove(m.model.root);
     raceModels = [];
     aiCars.forEach((ai) => {
-        const mo = getModel(ai.shape, ai.colors, ai.num, ai.num + 1);
+        const mo = getModel(ai.shape, ai.colors, ai.num, ai.num + 1, true);
         raceModels.push({ obj: ai, model: mo });
     });
     // cars for the demo grid never include the player's
@@ -1063,6 +1151,7 @@ function buildRaceCars() {
         if (m.model.headM) m.model.headM.emissiveIntensity = on ? 9 : 0.5;
         m.model.tailBase = on ? 1.6 : 0.25;
     }
+    dropOldCars();
     dressPits(raceModels.map((m) => m.obj));
     if (weaponsOn || pit) for (const m of raceModels) m.model.wreck ||= buildWreck(m.model);
     buildVans(raceModels.map((m) => m.obj));
@@ -1103,6 +1192,7 @@ function moveBeams() {
     }
 }
 function poseCar(o, mo, dt) {
+    carDetail(mo);
     if (mo.blob) mo.blob.visible = !!Q().potato && !(o.wreck > 0) && airClearance(o) < 0.35;
     const c = Math.cos(o.angle), s = Math.sin(o.angle), st = mo.st;
     const e = 0.85, hAt = (x, z) => getTerrainHeight(x, z, o), h = hAt(o.col, o.row);
